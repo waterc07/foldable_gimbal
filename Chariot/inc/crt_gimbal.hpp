@@ -26,11 +26,26 @@ public:
         DEPLOY_CONTROL,
     };
 
+    enum FeederMode : uint8_t {
+        FEEDER_IDLE = 0,
+        FEEDER_CONTINUOUS,
+        FEEDER_SINGLE_RUNNING,
+        FEEDER_SINGLE_SETTLE,
+        FEEDER_JAM_REVERSE,
+        FEEDER_FAULT,
+    };
+
+    enum FeederResumeMode : uint8_t {
+        FEEDER_RESUME_NONE = 0,
+        FEEDER_RESUME_CONTINUOUS,
+        FEEDER_RESUME_SINGLE,
+    };
+
     MotorDM4310 *m_lowerPitchMotor;
     MotorDM4310 *m_upperPitchMotor;
     MotorM3508 *m_leftFrictionMotor;
     MotorM3508 *m_rightFrictionMotor;
-    MotorM2006 *m_feederMotor;
+    MotorDM2325 *m_feederMotor;
 
     BMI088 *m_imu;
     Vector3f m_eulerAngle;
@@ -46,6 +61,15 @@ public:
     bool m_isDeployPitchReady;
     DR16RemoteControl m_remoteControl;
     bool m_isInitComplete;
+    FeederMode m_feederMode             = FEEDER_IDLE;
+    FeederResumeMode m_feederResumeMode = FEEDER_RESUME_NONE;
+    fp32 m_feederOutputPosition         = 0.0f;
+    fp32 m_feederTargetPosition         = 0.0f;
+    fp32 m_feederOriginalSingleTarget   = 0.0f;
+    fp32 m_feederCascadeTargetVelocity  = 0.0f;
+    uint8_t m_feederRecoveryCount       = 0U;
+    bool m_feederFaultLatched           = false;
+    bool m_feederWheelArmed             = false;
 
     static constexpr uint32_t m_usbTxBufSize = 32U;
     uint8_t m_usbTxBuf[m_usbTxBufSize]       = {};
@@ -60,6 +84,7 @@ public:
     uint32_t m_lastDjiCanError               = 0U;
     uint8_t m_lastLowerDmTxStatus            = 0xFFU;
     uint8_t m_lastUpperDmTxStatus            = 0xFFU;
+    uint8_t m_lastFeederDmTxStatus           = 0xFFU;
     uint8_t m_canTxFailureStreak             = 0U;
     uint8_t m_canTxRecoverySuccessStreak     = 0U;
     bool m_isCanHealthy                      = false;
@@ -80,7 +105,7 @@ public:
            MotorDM4310 *upperPitchMotor,
            MotorM3508 *leftFrictionMotor,
            MotorM3508 *rightFrictionMotor,
-           MotorM2006 *feederMotor,
+           MotorDM2325 *feederMotor,
            BMI088 *imu,
            ImuControlConfig imuControlConfig);
 
@@ -102,6 +127,18 @@ private:
     void jointAngleControl(MotorDM4310 *motor, fp32 targetAngle, fp32 outputPolarity);
     void deployPitchControl();
     void frictionControl();
+    void feederControl(bool feederSafetyReady);
+    void updateFeederSingleTrigger(bool feederSafetyReady);
+    void enterFeederIdle(bool clearFault = false);
+    void enterFeederContinuous();
+    void enterFeederSingle();
+    void enterFeederJamReverse(FeederResumeMode resumeMode);
+    void enterFeederFault();
+    void runFeederCascade(fp32 targetPosition);
+    bool updateFeederJamDetector(fp32 requestedVelocity);
+    bool feederPositionSettled(fp32 targetPosition, fp32 positionTolerance, fp32 speedTolerance) const;
+    void resetFeederJamWindow();
+    fp32 feederOutputPosition() const;
     void transmitGimbalMotorData();
     void mergeDjiMotorControlData(MotorGM6020 *motor);
     void forceCanSafeState();
@@ -112,4 +149,16 @@ private:
     inline void setPitchAngle(const fp32 &targetAngle);
     inline fp32 feederTargetAngularVelocity() const;
     inline fp32 gravityCompensate(fp32 baseTorque, fp32 currentAngle, fp32 compensateCoeff);
+
+    bool m_feederContinuousRequested   = false;
+    bool m_feederSingleRequested       = false;
+    bool m_feederEntryHold             = false;
+    uint32_t m_feederStateStartMs      = 0U;
+    uint32_t m_feederSettleStartMs     = 0U;
+    uint32_t m_feederSingleStartMs     = 0U;
+    uint32_t m_feederLastSingleMs      = 0U;
+    uint32_t m_feederWheelCenterMs     = 0U;
+    uint32_t m_feederJamWindowMs       = 0U;
+    fp32 m_feederJamWindowPosition     = 0.0f;
+    fp32 m_feederHealthyStartPosition = 0.0f;
 };

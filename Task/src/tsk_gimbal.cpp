@@ -64,6 +64,22 @@ SimplePID::PIDParam feederPIDParam = {
 SimplePID feederPID(SimplePID::PID_POSITION, feederPIDParam);
 fp32 feederBulletFrequencyHz = FEEDER_BULLET_FREQ_HZ;
 
+CascadePID::PIDParam feederPositionOuterParam = {
+    FEEDER_POSITION_OUTER_KP,
+    FEEDER_POSITION_OUTER_KI,
+    FEEDER_POSITION_OUTER_KD,
+    FEEDER_POSITION_OUTER_OUT_LIMIT,
+    FEEDER_POSITION_OUTER_IOUT_LIMIT};
+
+CascadePID::PIDParam feederPositionInnerParam = {
+    FEEDER_POSITION_INNER_KP,
+    FEEDER_POSITION_INNER_KI,
+    FEEDER_POSITION_INNER_KD,
+    FEEDER_POSITION_INNER_OUT_LIMIT,
+    FEEDER_POSITION_INNER_IOUT_LIMIT};
+
+CascadePID feederPositionPID(feederPositionOuterParam, feederPositionInnerParam);
+
 /******************************************************************************
  *                            Motors
  ******************************************************************************/
@@ -71,11 +87,7 @@ static_assert(LEFT_FRICTION_M3508_ID >= 1U && LEFT_FRICTION_M3508_ID <= 4U,
               "DJI 0x200 combined frame supports motor IDs 1..4 only");
 static_assert(RIGHT_FRICTION_M3508_ID >= 1U && RIGHT_FRICTION_M3508_ID <= 4U,
               "DJI 0x200 combined frame supports motor IDs 1..4 only");
-static_assert(FEEDER_M2006_ID >= 1U && FEEDER_M2006_ID <= 4U,
-              "DJI 0x200 combined frame supports motor IDs 1..4 only");
-static_assert(LEFT_FRICTION_M3508_ID != RIGHT_FRICTION_M3508_ID &&
-                  LEFT_FRICTION_M3508_ID != FEEDER_M2006_ID &&
-                  RIGHT_FRICTION_M3508_ID != FEEDER_M2006_ID,
+static_assert(LEFT_FRICTION_M3508_ID != RIGHT_FRICTION_M3508_ID,
               "DJI motors sharing CAN 0x200 must use unique IDs");
 
 MotorDM4310 lowerPitchMotor(LOWER_PITCH_DM4310_CAN_ID,
@@ -94,7 +106,12 @@ MotorDM4310 upperPitchMotor(UPPER_PITCH_DM4310_CAN_ID,
 
 MotorM3508 leftFrictionMotor(LEFT_FRICTION_M3508_ID, &leftFrictionPID);
 MotorM3508 rightFrictionMotor(RIGHT_FRICTION_M3508_ID, &rightFrictionPID);
-MotorM2006 feederMotor(FEEDER_M2006_ID, &feederPID, 0U, FEEDER_M2006_RATIO);
+MotorDM2325 feederMotor(FEEDER_DM2325_CAN_ID,
+                        FEEDER_DM2325_MASTER_ID,
+                        3.141593f,
+                        50.0f,
+                        10.0f,
+                        &feederPID);
 
 /******************************************************************************
  *                            IMU

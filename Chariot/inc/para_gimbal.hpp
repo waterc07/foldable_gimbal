@@ -21,15 +21,15 @@
 // centralized so the bench can be corrected without touching control logic.
 #define LEFT_FRICTION_M3508_ID  1U
 #define RIGHT_FRICTION_M3508_ID 2U
-#define FEEDER_M2006_ID         3U
-#define FEEDER_M2006_RATIO      36.0f
+#define FEEDER_DM2325_CAN_ID    3U
+#define FEEDER_DM2325_MASTER_ID 6U
 
 /******************************************************************************
  *                            Motor buses
  ******************************************************************************/
 #define PITCH_DM4310_CAN_HANDLE   hcan1
 #define FRICTION_M3508_CAN_HANDLE hcan1
-#define FEEDER_M2006_CAN_HANDLE   hcan1
+#define FEEDER_DM2325_CAN_HANDLE  hcan1
 
 /******************************************************************************
  *                            Foldable pitch model
@@ -55,7 +55,7 @@
 #define LOWER_PITCH_OUTER_KP             42.0f
 #define LOWER_PITCH_OUTER_KI             0.5f
 #define LOWER_PITCH_OUTER_KD             0.0f
-#define LOWER_PITCH_OUTER_OUT_LIMIT      11.0f // 11
+#define LOWER_PITCH_OUTER_OUT_LIMIT      0.0f // 11
 #define LOWER_PITCH_OUTER_IOUT_LIMIT     1.0f
 #define LOWER_PITCH_INNER_KP             0.85f
 #define LOWER_PITCH_INNER_KI             0.0f
@@ -67,7 +67,7 @@
 #define UPPER_PITCH_OUTER_KP             40.0f
 #define UPPER_PITCH_OUTER_KI             1.2f
 #define UPPER_PITCH_OUTER_KD             80.0f
-#define UPPER_PITCH_OUTER_OUT_LIMIT      10.0f // 5
+#define UPPER_PITCH_OUTER_OUT_LIMIT      0.0f // 10
 #define UPPER_PITCH_OUTER_IOUT_LIMIT     0.5f
 #define UPPER_PITCH_INNER_KP             0.80f
 #define UPPER_PITCH_INNER_KI             0.00f
@@ -83,20 +83,56 @@
 #define FRICTION_IOUT_LIMIT              2000.0f
 #define FRICTION_TARGET_ANGULAR_VELOCITY 640.0f
 
-#define FEEDER_KP                        7000.0f
-#define FEEDER_KI                        10.0f
+#define FEEDER_KP                        50.0f
+#define FEEDER_KI                        0.2f
 #define FEEDER_KD                        0.0f
-#define FEEDER_OUT_LIMIT                 10000.0f
-#define FEEDER_IOUT_LIMIT                2000.0f
+#define FEEDER_OUT_LIMIT                 8.0f
+#define FEEDER_IOUT_LIMIT                0.8f
 #define FEEDER_BULLET_SLOT_COUNT         8.0f
-#define FEEDER_BULLET_FREQ_HZ            25.0f
-#define FEEDER_TARGET_DIRECTION          1.0f
+#define FEEDER_BULLET_FREQ_HZ            28.0f
+#define FEEDER_TARGET_DIRECTION          -1.0f
 
-#define CAN_TX_FAILURE_LATCH_COUNT       3U
-#define CAN_TX_RECOVERY_SUCCESS_COUNT    10U
-#define CAN_BUS_BITRATE                  1000000U
-#define CAN_STD_DATA_FRAME_WORST_BITS    135U
-#define CAN_LOAD_WARNING_PERMILLE        750U
+// Feeder single-shot / anti-jam cascade PID. Position and velocity use the
+// feeder output shaft units: rad and rad/s. The inner-loop output is DM2325
+// torque command. Keep its limits within the DM2325 TMAX used at construction.
+#define FEEDER_POSITION_OUTER_KP          18.0f
+#define FEEDER_POSITION_OUTER_KI          0.0f
+#define FEEDER_POSITION_OUTER_KD          0.0f
+#define FEEDER_POSITION_OUTER_OUT_LIMIT   18.0f
+#define FEEDER_POSITION_OUTER_IOUT_LIMIT  2.0f
+#define FEEDER_POSITION_INNER_KP          0.25f
+#define FEEDER_POSITION_INNER_KI          0.02f
+#define FEEDER_POSITION_INNER_KD          0.0f
+#define FEEDER_POSITION_INNER_OUT_LIMIT   1.0f
+#define FEEDER_POSITION_INNER_IOUT_LIMIT  0.2f
+
+#define FEEDER_SINGLE_POSITION_TOLERANCE  0.035f
+#define FEEDER_SINGLE_SETTLE_SPEED        0.8f
+#define FEEDER_SINGLE_SETTLE_TIME_MS      60U
+#define FEEDER_SINGLE_TIMEOUT_MS          4000U
+
+#define FEEDER_WHEEL_TRIGGER_DIRECTION    1.0f
+#define FEEDER_WHEEL_TRIGGER_THRESHOLD    0.55f
+#define FEEDER_WHEEL_CENTER_THRESHOLD     0.12f
+#define FEEDER_WHEEL_REARM_TIME_MS        100U
+#define FEEDER_SINGLE_MIN_INTERVAL_MS     120U
+
+#define FEEDER_JAM_DETECTION_ENABLED      0U // Temporary bench-test switch: 0 disables jam detection/reverse.
+#define FEEDER_JAM_DETECT_TIME_MS         180U
+#define FEEDER_JAM_MIN_PROGRESS           0.025f
+#define FEEDER_JAM_ENABLE_SPEED           1.0f
+#define FEEDER_UNJAM_SLOT_FRACTION        0.5f
+#define FEEDER_UNJAM_POSITION_TOLERANCE   0.035f
+#define FEEDER_UNJAM_SETTLE_SPEED         0.8f
+#define FEEDER_UNJAM_TIMEOUT_MS           700U
+#define FEEDER_MAX_AUTO_RECOVERY_COUNT    3U
+#define FEEDER_CONTINUOUS_HEALTH_DISTANCE (2.0f * MATH_PI)
+
+#define CAN_TX_FAILURE_LATCH_COUNT        3U
+#define CAN_TX_RECOVERY_SUCCESS_COUNT     10U
+#define CAN_BUS_BITRATE                   1000000U
+#define CAN_STD_DATA_FRAME_WORST_BITS     135U
+#define CAN_LOAD_WARNING_PERMILLE         750U
 
 /******************************************************************************
  *                            IMU parameters

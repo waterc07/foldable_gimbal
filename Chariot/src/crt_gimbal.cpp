@@ -22,7 +22,14 @@ extern CascadePID::PIDParam upperPitchOuterParam;
 extern CascadePID::PIDParam upperPitchInnerParam;
 extern CascadePID lowerPitchPID;
 extern CascadePID upperPitchPID;
+extern SimplePID feederPID;
+extern CascadePID feederPositionPID;
 extern fp32 feederBulletFrequencyHz;
+
+static bool hasElapsed(uint32_t now, uint32_t start, uint32_t duration)
+{
+    return static_cast<uint32_t>(now - start) >= duration;
+}
 
 static void applyPitchPidProfile()
 {
@@ -40,7 +47,7 @@ Gimbal::Gimbal(MotorDM4310 *lowerPitchMotor,
                MotorDM4310 *upperPitchMotor,
                MotorM3508 *leftFrictionMotor,
                MotorM3508 *rightFrictionMotor,
-               MotorM2006 *feederMotor,
+               MotorDM2325 *feederMotor,
                BMI088 *imu,
                ImuControlConfig imuControlConfig)
     : m_lowerPitchMotor(lowerPitchMotor),
@@ -150,6 +157,7 @@ void Gimbal::modeSelect()
         m_gimbalMode    = GIMBAL_NO_FORCE;
         m_frictionState = false;
         m_feederState   = false;
+        m_feederContinuousRequested = false;
         return;
     }
 
@@ -159,12 +167,14 @@ void Gimbal::modeSelect()
             m_gimbalMode    = GIMBAL_NO_FORCE;
             m_frictionState = false;
             m_feederState   = false;
+            m_feederContinuousRequested = false;
             return;
 
         case RemoteControl::SwitchStatus3Pos::SWITCH_MIDDLE:
             m_gimbalMode    = FOLD_CONTROL;
             m_frictionState = false;
             m_feederState   = false;
+            m_feederContinuousRequested = false;
             return;
 
         case RemoteControl::SwitchStatus3Pos::SWITCH_UP:
@@ -175,16 +185,21 @@ void Gimbal::modeSelect()
             m_gimbalMode    = GIMBAL_NO_FORCE;
             m_frictionState = false;
             m_feederState   = false;
+            m_feederContinuousRequested = false;
             return;
     }
 
     if (m_remoteControl.getLeftSwitchEvent() ==
         RemoteControl::SwitchEvent3Pos::SWITCH_TOGGLE_MIDDLE_UP) {
         m_frictionState = !m_frictionState;
+        if (!m_frictionState) {
+            enterFeederIdle(true);
+            m_feederWheelArmed = false;
+        }
     }
 
-    m_feederState = m_frictionState &&
-                    m_remoteControl.getLeftSwitchStatus() == RemoteControl::SwitchStatus3Pos::SWITCH_DOWN;
+    m_feederContinuousRequested = m_frictionState &&
+                                  m_remoteControl.getLeftSwitchStatus() == RemoteControl::SwitchStatus3Pos::SWITCH_DOWN;
 }
 
 void Gimbal::handleModeTransition()
@@ -198,6 +213,8 @@ void Gimbal::handleModeTransition()
     m_lowerPitchJointTargetAngle = m_lowerPitchMotor->getCurrentAngle();
     m_upperPitchJointTargetAngle = m_upperPitchMotor->getCurrentAngle();
     m_isDeployPitchReady         = false;
+    enterFeederIdle(true);
+    m_feederWheelArmed = false;
 
     if (m_gimbalMode == DEPLOY_CONTROL) {
         setPitchAngle(m_eulerAngle.y);
@@ -315,8 +332,7 @@ void Gimbal::frictionControl()
         !frictionMotorsConnected) {
         m_leftFrictionMotor->openloopControl(0.0f);
         m_rightFrictionMotor->openloopControl(0.0f);
-        m_feederMotor->openloopControl(0.0f);
-        m_feederState = false;
+        feederControl(false);
         if (!frictionMotorsConnected) m_frictionState = false;
         return;
     }
@@ -324,22 +340,331 @@ void Gimbal::frictionControl()
     m_leftFrictionMotor->angularVelocityClosedloopControl(-FRICTION_TARGET_ANGULAR_VELOCITY);
     m_rightFrictionMotor->angularVelocityClosedloopControl(FRICTION_TARGET_ANGULAR_VELOCITY);
 
-    if (m_feederState && m_feederMotor->isMotorConected()) {
-        m_feederMotor->angularVelocityClosedloopControl(feederTargetAngularVelocity());
-    } else {
+    feederControl(m_feederMotor->isMotorConected());
+}
+
+void Gimbal::feederControl(bool feederSafetyReady)
+{
+    const uint32_t now = HAL_GetTick();
+    m_feederOutputPosition = feederOutputPosition();
+    updateFeederSingleTrigger(feederSafetyReady);
+
+    if (!feederSafetyReady) {
+        m_feederMotor->openloopControl(0.0f);
+        feederPID.pidClear();
+        feederPositionPID.cascadeClear();
+        m_feederSingleRequested = false;
+        m_feederState = false;
+        resetFeederJamWindow();
+        if (!m_feederFaultLatched) m_feederMode = FEEDER_IDLE;
+        return;
+    }
+
+    if (m_feederFaultLatched || m_feederMode == FEEDER_FAULT) {
         m_feederMotor->openloopControl(0.0f);
         m_feederState = false;
+        return;
     }
+
+    if (m_feederMode == FEEDER_SINGLE_RUNNING || m_feederMode == FEEDER_SINGLE_SETTLE) {
+        if (m_feederContinuousRequested) enterFeederContinuous();
+    } else if (m_feederMode == FEEDER_IDLE) {
+        if (m_feederContinuousRequested) {
+            enterFeederContinuous();
+        } else if (m_feederSingleRequested) {
+            enterFeederSingle();
+        }
+    } else if (m_feederMode == FEEDER_JAM_REVERSE) {
+        if (m_feederResumeMode == FEEDER_RESUME_CONTINUOUS && !m_feederContinuousRequested) {
+            enterFeederIdle();
+        } else if (m_feederResumeMode == FEEDER_RESUME_SINGLE && m_feederContinuousRequested) {
+            m_feederResumeMode = FEEDER_RESUME_CONTINUOUS;
+        }
+    }
+    m_feederSingleRequested = false;
+
+    if (m_feederEntryHold) {
+        m_feederEntryHold = false;
+        m_feederMotor->openloopControl(0.0f);
+        m_feederState = m_feederMode != FEEDER_IDLE;
+        return;
+    }
+
+    switch (m_feederMode) {
+        case FEEDER_IDLE:
+            m_feederMotor->openloopControl(0.0f);
+            m_feederState = false;
+            break;
+
+        case FEEDER_CONTINUOUS:
+            if (!m_feederContinuousRequested) {
+                enterFeederIdle();
+                m_feederMotor->openloopControl(0.0f);
+                break;
+            }
+            m_feederMotor->angularVelocityClosedloopControl(feederTargetAngularVelocity());
+            m_feederState = true;
+            if (fabsf(m_feederOutputPosition - m_feederHealthyStartPosition) >= FEEDER_CONTINUOUS_HEALTH_DISTANCE) {
+                m_feederRecoveryCount = 0U;
+                m_feederHealthyStartPosition = m_feederOutputPosition;
+            }
+            if (updateFeederJamDetector(feederTargetAngularVelocity())) {
+                enterFeederJamReverse(FEEDER_RESUME_CONTINUOUS);
+            }
+            break;
+
+        case FEEDER_SINGLE_RUNNING: {
+            if (hasElapsed(now, m_feederSingleStartMs, FEEDER_SINGLE_TIMEOUT_MS)) {
+                enterFeederFault();
+                break;
+            }
+            runFeederCascade(m_feederOriginalSingleTarget);
+            m_feederState = true;
+            const fp32 positionError = m_feederOriginalSingleTarget - m_feederOutputPosition;
+            if (feederPositionSettled(m_feederOriginalSingleTarget,
+                                      FEEDER_SINGLE_POSITION_TOLERANCE,
+                                      FEEDER_SINGLE_SETTLE_SPEED)) {
+                m_feederMode = FEEDER_SINGLE_SETTLE;
+                m_feederSettleStartMs = now;
+                resetFeederJamWindow();
+            } else if (fabsf(positionError) > FEEDER_SINGLE_POSITION_TOLERANCE &&
+                       updateFeederJamDetector(m_feederCascadeTargetVelocity)) {
+                enterFeederJamReverse(FEEDER_RESUME_SINGLE);
+            }
+        } break;
+
+        case FEEDER_SINGLE_SETTLE:
+            if (hasElapsed(now, m_feederSingleStartMs, FEEDER_SINGLE_TIMEOUT_MS)) {
+                enterFeederFault();
+                break;
+            }
+            runFeederCascade(m_feederOriginalSingleTarget);
+            m_feederState = true;
+            if (!feederPositionSettled(m_feederOriginalSingleTarget,
+                                       FEEDER_SINGLE_POSITION_TOLERANCE,
+                                       FEEDER_SINGLE_SETTLE_SPEED)) {
+                m_feederMode = FEEDER_SINGLE_RUNNING;
+                resetFeederJamWindow();
+            } else if (hasElapsed(now, m_feederSettleStartMs, FEEDER_SINGLE_SETTLE_TIME_MS)) {
+                enterFeederIdle();
+            }
+            break;
+
+        case FEEDER_JAM_REVERSE:
+            if (hasElapsed(now, m_feederStateStartMs, FEEDER_UNJAM_TIMEOUT_MS)) {
+                enterFeederFault();
+                break;
+            }
+            runFeederCascade(m_feederTargetPosition);
+            m_feederState = true;
+            if (feederPositionSettled(m_feederTargetPosition,
+                                      FEEDER_UNJAM_POSITION_TOLERANCE,
+                                      FEEDER_UNJAM_SETTLE_SPEED)) {
+                if (m_feederSettleStartMs == 0U) m_feederSettleStartMs = now;
+                if (hasElapsed(now, m_feederSettleStartMs, FEEDER_SINGLE_SETTLE_TIME_MS)) {
+                    const FeederResumeMode resumeMode = m_feederResumeMode;
+                    feederPositionPID.cascadeClear();
+                    resetFeederJamWindow();
+                    if (resumeMode == FEEDER_RESUME_CONTINUOUS && m_feederContinuousRequested) {
+                        enterFeederContinuous();
+                    } else if (resumeMode == FEEDER_RESUME_SINGLE) {
+                        m_feederMode = FEEDER_SINGLE_RUNNING;
+                        m_feederTargetPosition = m_feederOriginalSingleTarget;
+                        m_feederResumeMode = FEEDER_RESUME_NONE;
+                        m_feederEntryHold = true;
+                    } else {
+                        enterFeederIdle();
+                    }
+                }
+            } else {
+                m_feederSettleStartMs = 0U;
+                if (updateFeederJamDetector(m_feederCascadeTargetVelocity)) enterFeederFault();
+            }
+            break;
+
+        case FEEDER_FAULT:
+        default:
+            m_feederMotor->openloopControl(0.0f);
+            m_feederState = false;
+            break;
+    }
+}
+
+void Gimbal::updateFeederSingleTrigger(bool feederSafetyReady)
+{
+    const uint32_t now = HAL_GetTick();
+    const fp32 wheel = m_remoteControl.getScrollWheel();
+    const fp32 directedWheel = wheel * FEEDER_WHEEL_TRIGGER_DIRECTION;
+
+    if (!feederSafetyReady || m_feederFaultLatched) {
+        m_feederWheelArmed = false;
+        m_feederWheelCenterMs = 0U;
+        return;
+    }
+
+    if (fabsf(wheel) <= FEEDER_WHEEL_CENTER_THRESHOLD) {
+        if (m_feederWheelCenterMs == 0U) m_feederWheelCenterMs = now;
+        if (hasElapsed(now, m_feederWheelCenterMs, FEEDER_WHEEL_REARM_TIME_MS)) {
+            m_feederWheelArmed = true;
+        }
+    } else {
+        m_feederWheelCenterMs = 0U;
+    }
+
+    if (m_feederWheelArmed && directedWheel >= FEEDER_WHEEL_TRIGGER_THRESHOLD) {
+        m_feederWheelArmed = false;
+        m_feederWheelCenterMs = 0U;
+        if (m_feederMode == FEEDER_IDLE && !m_feederContinuousRequested &&
+            hasElapsed(now, m_feederLastSingleMs, FEEDER_SINGLE_MIN_INTERVAL_MS)) {
+            m_feederSingleRequested = true;
+            m_feederLastSingleMs = now;
+        }
+    }
+}
+
+void Gimbal::enterFeederIdle(bool clearFault)
+{
+    feederPID.pidClear();
+    feederPositionPID.cascadeClear();
+    m_feederMotor->openloopControl(0.0f);
+    m_feederMode = FEEDER_IDLE;
+    m_feederResumeMode = FEEDER_RESUME_NONE;
+    m_feederState = false;
+    m_feederEntryHold = false;
+    m_feederRecoveryCount = 0U;
+    m_feederCascadeTargetVelocity = 0.0f;
+    if (clearFault) m_feederFaultLatched = false;
+    resetFeederJamWindow();
+}
+
+void Gimbal::enterFeederContinuous()
+{
+    feederPositionPID.cascadeClear();
+    feederPID.pidClear();
+    m_feederMode = FEEDER_CONTINUOUS;
+    m_feederResumeMode = FEEDER_RESUME_NONE;
+    m_feederHealthyStartPosition = m_feederOutputPosition;
+    m_feederEntryHold = true;
+    resetFeederJamWindow();
+}
+
+void Gimbal::enterFeederSingle()
+{
+    feederPID.pidClear();
+    feederPositionPID.cascadeClear();
+    const uint32_t now = HAL_GetTick();
+    const fp32 slotAngle = 2.0f * MATH_PI / FEEDER_BULLET_SLOT_COUNT;
+    m_feederOriginalSingleTarget = m_feederOutputPosition + FEEDER_TARGET_DIRECTION * slotAngle;
+    m_feederTargetPosition = m_feederOriginalSingleTarget;
+    m_feederMode = FEEDER_SINGLE_RUNNING;
+    m_feederResumeMode = FEEDER_RESUME_NONE;
+    m_feederSingleStartMs = now;
+    m_feederRecoveryCount = 0U;
+    m_feederEntryHold = true;
+    resetFeederJamWindow();
+}
+
+void Gimbal::enterFeederJamReverse(FeederResumeMode resumeMode)
+{
+    if (m_feederRecoveryCount >= FEEDER_MAX_AUTO_RECOVERY_COUNT) {
+        enterFeederFault();
+        return;
+    }
+    ++m_feederRecoveryCount;
+    feederPID.pidClear();
+    feederPositionPID.cascadeClear();
+    m_feederMotor->openloopControl(0.0f);
+    const fp32 reverseAngle = FEEDER_UNJAM_SLOT_FRACTION * 2.0f * MATH_PI / FEEDER_BULLET_SLOT_COUNT;
+    m_feederTargetPosition = m_feederOutputPosition - FEEDER_TARGET_DIRECTION * reverseAngle;
+    m_feederMode = FEEDER_JAM_REVERSE;
+    m_feederResumeMode = resumeMode;
+    m_feederStateStartMs = HAL_GetTick();
+    m_feederSettleStartMs = 0U;
+    m_feederEntryHold = true;
+    resetFeederJamWindow();
+}
+
+void Gimbal::enterFeederFault()
+{
+    feederPID.pidClear();
+    feederPositionPID.cascadeClear();
+    m_feederMotor->openloopControl(0.0f);
+    m_feederMode = FEEDER_FAULT;
+    m_feederResumeMode = FEEDER_RESUME_NONE;
+    m_feederFaultLatched = true;
+    m_feederState = false;
+    m_feederEntryHold = false;
+    resetFeederJamWindow();
+}
+
+void Gimbal::runFeederCascade(fp32 targetPosition)
+{
+    const fp32 feedback[2] = {m_feederOutputPosition, m_feederMotor->getCurrentAngularVelocity()};
+    const fp32 output = feederPositionPID.controllerCalculate(targetPosition, feedback, 2U);
+    m_feederCascadeTargetVelocity = feederPositionPID.getOuterLoop().pidGetData().output;
+    m_feederMotor->openloopControl(output);
+}
+
+bool Gimbal::updateFeederJamDetector(fp32 requestedVelocity)
+{
+#if !FEEDER_JAM_DETECTION_ENABLED
+    (void)requestedVelocity;
+    resetFeederJamWindow();
+    return false;
+#else
+    if (fabsf(requestedVelocity) < FEEDER_JAM_ENABLE_SPEED) {
+        resetFeederJamWindow();
+        return false;
+    }
+
+    const uint32_t now = HAL_GetTick();
+    if (m_feederJamWindowMs == 0U) {
+        m_feederJamWindowMs = now;
+        m_feederJamWindowPosition = m_feederOutputPosition;
+        return false;
+    }
+
+    if (fabsf(m_feederOutputPosition - m_feederJamWindowPosition) >= FEEDER_JAM_MIN_PROGRESS) {
+        m_feederJamWindowMs = now;
+        m_feederJamWindowPosition = m_feederOutputPosition;
+        return false;
+    }
+    return hasElapsed(now, m_feederJamWindowMs, FEEDER_JAM_DETECT_TIME_MS);
+#endif
+}
+
+bool Gimbal::feederPositionSettled(fp32 targetPosition, fp32 positionTolerance, fp32 speedTolerance) const
+{
+    return fabsf(targetPosition - m_feederOutputPosition) <= positionTolerance &&
+           fabsf(m_feederMotor->getCurrentAngularVelocity()) <= speedTolerance;
+}
+
+void Gimbal::resetFeederJamWindow()
+{
+    m_feederJamWindowMs = 0U;
+    m_feederJamWindowPosition = m_feederOutputPosition;
+}
+
+fp32 Gimbal::feederOutputPosition() const
+{
+    return m_feederMotor->getCurrentRevolutions() * 2.0f * MATH_PI / 36.0f;
 }
 
 void Gimbal::transmitGimbalMotorData()
 {
     static bool transmitUpperPitchThisCycle = false;
 
+    // DM2325 has a shorter CAN command timeout than the pitch motors. Send its
+    // MIT frame every 1 ms so it does not repeatedly fall back to COMMUNICATION_LOST.
+    const HAL_StatusTypeDef feederDmStatus = CAN_Send_Data(
+        &FEEDER_DM2325_CAN_HANDLE,
+        const_cast<CAN_TxHeaderTypeDef *>(m_feederMotor->getMotorControlHeader()),
+        const_cast<uint8_t *>(m_feederMotor->getMotorControlData()));
+    m_lastFeederDmTxStatus = static_cast<uint8_t>(feederDmStatus);
+
     memset(m_frictionFeederControlData, 0, sizeof(m_frictionFeederControlData));
     mergeDjiMotorControlData(m_leftFrictionMotor);
     mergeDjiMotorControlData(m_rightFrictionMotor);
-    mergeDjiMotorControlData(m_feederMotor);
 
     m_lastDjiCanTxFreeLevelBefore        = HAL_CAN_GetTxMailboxesFreeLevel(&FRICTION_M3508_CAN_HANDLE);
     const HAL_StatusTypeDef djiTxStatus  = CAN_Send_Data(&FRICTION_M3508_CAN_HANDLE,
@@ -350,21 +675,16 @@ void Gimbal::transmitGimbalMotorData()
     m_lastDjiCan200TxStatus              = static_cast<uint8_t>(djiTxStatus);
     m_lastDjiCan1ffTxStatus              = 0xFEU;
 
-    HAL_StatusTypeDef pitchTxStatus;
-    if (transmitUpperPitchThisCycle) {
-        pitchTxStatus         = CAN_Send_Data(&PITCH_DM4310_CAN_HANDLE,
-                                              const_cast<CAN_TxHeaderTypeDef *>(m_upperPitchMotor->getMotorControlHeader()),
-                                              const_cast<uint8_t *>(m_upperPitchMotor->getMotorControlData()));
-        m_lastUpperDmTxStatus = static_cast<uint8_t>(pitchTxStatus);
-    } else {
-        pitchTxStatus         = CAN_Send_Data(&PITCH_DM4310_CAN_HANDLE,
-                                              const_cast<CAN_TxHeaderTypeDef *>(m_lowerPitchMotor->getMotorControlHeader()),
-                                              const_cast<uint8_t *>(m_lowerPitchMotor->getMotorControlData()));
-        m_lastLowerDmTxStatus = static_cast<uint8_t>(pitchTxStatus);
-    }
+    MotorDM4310 *pitchMotor = transmitUpperPitchThisCycle ? m_upperPitchMotor : m_lowerPitchMotor;
+    uint8_t *pitchTxStatus = transmitUpperPitchThisCycle ? &m_lastUpperDmTxStatus : &m_lastLowerDmTxStatus;
+    const HAL_StatusTypeDef pitchStatus = CAN_Send_Data(
+        &PITCH_DM4310_CAN_HANDLE,
+        const_cast<CAN_TxHeaderTypeDef *>(pitchMotor->getMotorControlHeader()),
+        const_cast<uint8_t *>(pitchMotor->getMotorControlData()));
+    *pitchTxStatus = static_cast<uint8_t>(pitchStatus);
     transmitUpperPitchThisCycle = !transmitUpperPitchThisCycle;
     m_lastDjiCanError = HAL_CAN_GetError(&FRICTION_M3508_CAN_HANDLE);
-    updateCanTxHealth(djiTxStatus == HAL_OK && pitchTxStatus == HAL_OK);
+    updateCanTxHealth(feederDmStatus == HAL_OK && djiTxStatus == HAL_OK && pitchStatus == HAL_OK);
 }
 
 void Gimbal::mergeDjiMotorControlData(MotorGM6020 *motor)
