@@ -99,3 +99,4 @@ Module.symvers
 Mkfile.old
 dkms.conf
 flash.cfg
+/tmp/
