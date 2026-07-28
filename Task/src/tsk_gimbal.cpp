@@ -116,7 +116,14 @@ MotorDM2325 feederMotor(FEEDER_DM2325_CAN_ID,
 /******************************************************************************
  *                            IMU
  ******************************************************************************/
-Mahony ahrs(AHRS_AUTO_FREQ, AHRS_DEFAULT_FILTER, MAHONY_KP, MAHONY_KI);
+QuaternionEKF ahrs(AHRS_AUTO_FREQ,
+                   EKF_QUAT_PROCESS_NOISE,
+                   EKF_BIAS_PROCESS_NOISE,
+                   EKF_MEAS_NOISE,
+                   EKF_LAMBDA,
+                   EKF_ACCEL_LPF_TIME_CONSTANT,
+                   EKF_ENABLE_CHI_SQUARE,
+                   EKF_CHI_SQUARE_THRESHOLD);
 
 BMI088::CalibrationInfo cali = {
     {GYRO_OFFSET_X, GYRO_OFFSET_Y, GYRO_OFFSET_Z},

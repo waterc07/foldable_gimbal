@@ -32,6 +32,6 @@ extern "C" void imu_task(void *argument)
     while(1)
     {
         gimbal.imuLoop();
-        vTaskDelayUntil(&taskLastWakeTime, 1); // 确保任务以定周期1ms运行
+        vTaskDelayUntil(&taskLastWakeTime, pdMS_TO_TICKS(EKF_TASK_PERIOD_MS));
     }
 }

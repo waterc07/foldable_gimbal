@@ -40,6 +40,14 @@ target_compile_definitions(${PROJECT_NAME} PUBLIC
     EIGEN_NO_MALLOC
 )
 
+# The quaternion EKF performs dense Eigen matrix operations inside the IMU
+# critical section. Keep it optimized even in Debug builds so other RTOS tasks
+# retain scheduling time.
+set_source_files_properties(
+    Algorithm/src/alg_ahrs.cpp
+    PROPERTIES COMPILE_OPTIONS "-O2"
+)
+
 target_compile_features(${PROJECT_NAME} PUBLIC
     c_std_11
     cxx_std_17

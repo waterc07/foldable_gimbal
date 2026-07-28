@@ -234,6 +234,19 @@ static void writeGimbalWaveData()
     // vofa.writeData(gimbal.m_eulerAngle.y);
     // vofa.writeData(gimbal.m_lowerPitchMotor->getCurrentAngularVelocity());
     // vofa.writeData(gimbal.m_upperPitchMotor->getCurrentAngularVelocity());
+    // CH1/CH2/CH3: IMU temperature, target temperature, heater PID output
+    vofa.writeData(imuTempPID.pidGetData().feedBackData);
+    vofa.writeData(gimbal.m_imuControlConfig.targetTemperature);
+    vofa.writeData(imuTempPID.pidGetData().output);
+    // CH4/CH5/CH6: Roll(X), Pitch(Y), Yaw(Z), unit: rad
+    vofa.writeData(gimbal.m_eulerAngle.x);
+    vofa.writeData(gimbal.m_eulerAngle.y);
+    vofa.writeData(gimbal.m_eulerAngle.z);
+    // CH7/CH8/CH9: calibrated gyro X/Y/Z, unit: rad/s
+    vofa.writeData(gimbal.m_imu->getGyro().x);
+    vofa.writeData(gimbal.m_imu->getGyro().y);
+    vofa.writeData(gimbal.m_imu->getGyro().z);
+    // CH10-CH16: friction/feeder telemetry retained from main
     vofa.writeData(gimbal.m_leftFrictionMotor->getCurrentAngularVelocity() * 60.0f / (2.0f * M_PI));
     vofa.writeData(gimbal.m_rightFrictionMotor->getCurrentAngularVelocity() * 60.0f / (2.0f * M_PI));
     vofa.writeData(gimbal.m_feederMotor->getCurrentAngularVelocity() * 60.0f / (2.0f * M_PI));

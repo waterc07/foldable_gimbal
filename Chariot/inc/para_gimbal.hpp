@@ -137,14 +137,20 @@
 /******************************************************************************
  *                            IMU parameters
  ******************************************************************************/
-#define AHRS_AUTO_FREQ            0
-#define AHRS_DEFAULT_FILTER       0
-#define MAHONY_KP                 0.98f
-#define MAHONY_KI                 0.0f
+#define AHRS_AUTO_FREQ                 0.0f
+#define EKF_QUAT_PROCESS_NOISE         10.0f
+#define EKF_BIAS_PROCESS_NOISE         0.0001f
+#define EKF_MEAS_NOISE                 2.5e5f
+#define EKF_LAMBDA                     0.9999f
+#define EKF_ACCEL_LPF_TIME_CONSTANT    0.010f
+#define EKF_ENABLE_CHI_SQUARE          true
+#define EKF_CHI_SQUARE_THRESHOLD       4.0e-8f
+#define EKF_TASK_PERIOD_MS             5U
 
-#define GYRO_OFFSET_X             0.0f
-#define GYRO_OFFSET_Y             0.0f
-#define GYRO_OFFSET_Z             0.0f
+// Calibrated with the BMI088 stabilized at 42 degC.
+#define GYRO_OFFSET_X            -0.000713f
+#define GYRO_OFFSET_Y            -0.000622f
+#define GYRO_OFFSET_Z            -0.001804f
 #define ACCEL_OFFSET_X            0.0f
 #define ACCEL_OFFSET_Y            0.0f
 #define ACCEL_OFFSET_Z            0.0f
@@ -155,9 +161,9 @@
 
 #define IMU_TEMP_CTRL_ENABLE      1
 #define IMU_TEMP_CTRL_TARGET_TEMP 42.0f
-#define IMU_TEMP_CTRL_KP          10.0f
-#define IMU_TEMP_CTRL_KI          1.0f
-#define IMU_TEMP_CTRL_KD          0.5f
+#define IMU_TEMP_CTRL_KP          6.0f
+#define IMU_TEMP_CTRL_KI          0.0003f
+#define IMU_TEMP_CTRL_KD          0.0f
 #define IMU_TEMP_CTRL_OUT_LIMIT   100.0f
 #define IMU_TEMP_CTRL_IOUT_LIMIT  40.0f
 
