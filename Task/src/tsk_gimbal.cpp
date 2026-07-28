@@ -175,7 +175,6 @@ extern "C" void gimbal_task(void *argument)
 {
     gimbal.init();
     TickType_t taskLastWakeTime = xTaskGetTickCount();
-
     while (1) {
         gimbal.controlLoop();
         vTaskDelayUntil(&taskLastWakeTime, pdMS_TO_TICKS(1));
