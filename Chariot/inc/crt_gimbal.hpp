@@ -148,7 +148,6 @@ private:
 
     inline void setPitchAngle(const fp32 &targetAngle);
     inline fp32 feederTargetAngularVelocity() const;
-    inline fp32 gravityCompensate(fp32 baseTorque, fp32 currentAngle, fp32 compensateCoeff);
 
     bool m_feederContinuousRequested   = false;
     bool m_feederSingleRequested       = false;

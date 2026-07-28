@@ -34,8 +34,9 @@
 /******************************************************************************
  *                            Foldable pitch model
  ******************************************************************************/
-#define LOWER_PITCH_OUTPUT_POLARITY 1.0f
-#define UPPER_PITCH_OUTPUT_POLARITY 1.0f
+#define LOWER_PITCH_OUTPUT_POLARITY     1.0f
+#define UPPER_PITCH_OUTPUT_POLARITY     1.0f
+#define UPPER_PITCH_IMU_OUTPUT_POLARITY (-UPPER_PITCH_OUTPUT_POLARITY)
 
 // Fill these four angles after mechanical calibration. Unit: rad.
 #define LOWER_PITCH_FOLDED_ANGLE   0.950f
@@ -47,7 +48,6 @@
 
 #define PITCH_TARGET_UPPER_LIMIT   0.6f
 #define PITCH_TARGET_LOWER_LIMIT   -0.6f
-#define PITCH_GRAVITY_COMPENSATE   0.0f
 
 /******************************************************************************
  *                            PID parameters
@@ -55,7 +55,7 @@
 #define LOWER_PITCH_OUTER_KP             42.0f
 #define LOWER_PITCH_OUTER_KI             0.5f
 #define LOWER_PITCH_OUTER_KD             0.0f
-#define LOWER_PITCH_OUTER_OUT_LIMIT      0.0f // 11
+#define LOWER_PITCH_OUTER_OUT_LIMIT      11.0f // 11
 #define LOWER_PITCH_OUTER_IOUT_LIMIT     1.0f
 #define LOWER_PITCH_INNER_KP             0.85f
 #define LOWER_PITCH_INNER_KI             0.0f
@@ -67,7 +67,7 @@
 #define UPPER_PITCH_OUTER_KP             40.0f
 #define UPPER_PITCH_OUTER_KI             1.2f
 #define UPPER_PITCH_OUTER_KD             80.0f
-#define UPPER_PITCH_OUTER_OUT_LIMIT      0.0f // 10
+#define UPPER_PITCH_OUTER_OUT_LIMIT      10.0f // 10
 #define UPPER_PITCH_OUTER_IOUT_LIMIT     0.5f
 #define UPPER_PITCH_INNER_KP             0.80f
 #define UPPER_PITCH_INNER_KI             0.00f
@@ -137,27 +137,27 @@
 /******************************************************************************
  *                            IMU parameters
  ******************************************************************************/
-#define AHRS_AUTO_FREQ                 0.0f
-#define EKF_QUAT_PROCESS_NOISE         10.0f
-#define EKF_BIAS_PROCESS_NOISE         0.0001f
-#define EKF_MEAS_NOISE                 2.5e5f
-#define EKF_LAMBDA                     0.9999f
-#define EKF_ACCEL_LPF_TIME_CONSTANT    0.010f
-#define EKF_ENABLE_CHI_SQUARE          true
-#define EKF_CHI_SQUARE_THRESHOLD       4.0e-8f
-#define EKF_TASK_PERIOD_MS             5U
+#define AHRS_AUTO_FREQ              0.0f
+#define EKF_QUAT_PROCESS_NOISE      10.0f
+#define EKF_BIAS_PROCESS_NOISE      0.0001f
+#define EKF_MEAS_NOISE              2.5e5f
+#define EKF_LAMBDA                  0.9999f
+#define EKF_ACCEL_LPF_TIME_CONSTANT 0.010f
+#define EKF_ENABLE_CHI_SQUARE       true
+#define EKF_CHI_SQUARE_THRESHOLD    4.0e-8f
+#define EKF_TASK_PERIOD_MS          5U
 
 // Calibrated with the BMI088 stabilized at 42 degC.
-#define GYRO_OFFSET_X            -0.000713f
-#define GYRO_OFFSET_Y            -0.000622f
-#define GYRO_OFFSET_Z            -0.001804f
+#define GYRO_OFFSET_X             -0.000713f
+#define GYRO_OFFSET_Y             -0.000622f
+#define GYRO_OFFSET_Z             -0.001804f
 #define ACCEL_OFFSET_X            0.0f
 #define ACCEL_OFFSET_Y            0.0f
 #define ACCEL_OFFSET_Z            0.0f
 #define MAG_OFFSET_X              0.0f
 #define MAG_OFFSET_Y              0.0f
 #define MAG_OFFSET_Z              0.0f
-#define INSTALL_SPIN_MATRIX       GSRLMath::Matrix33f((fp32[3][3]){{0, 1, 0}, {1, 0, 0}, {0, 0, -1}})
+#define INSTALL_SPIN_MATRIX       GSRLMath::Matrix33f((fp32[3][3]){{0, -1, 0}, {-1, 0, 0}, {0, 0, -1}})
 
 #define IMU_TEMP_CTRL_ENABLE      1
 #define IMU_TEMP_CTRL_TARGET_TEMP 42.0f
