@@ -56,9 +56,12 @@ public:
     fp32 m_lowerPitchJointTargetAngle;
     fp32 m_upperPitchJointTargetAngle;
     fp32 m_pitchTargetAngle;
+    fp32 m_upperPitchGravityTorque;
+    fp32 m_lowerPitchGravityTorque;
     bool m_frictionState;
     bool m_feederState;
     bool m_isDeployPitchReady;
+    bool m_isFoldLowerReady;
     DR16RemoteControl m_remoteControl;
     bool m_isInitComplete;
     FeederMode m_feederMode             = FEEDER_IDLE;
@@ -121,11 +124,16 @@ private:
     void handleModeTransition();
     void targetOrientationPlan();
     void pitchControl();
-    void planFoldJointTargets(fp32 lowerFinalAngle, fp32 upperFinalAngle);
+    void planLowerPitchJointTarget(fp32 lowerFinalAngle);
     fp32 rampJointTarget(fp32 currentTarget, fp32 finalTarget) const;
+    bool isLowerPitchReached(fp32 targetAngle) const;
     bool isDeployReached() const;
-    void jointAngleControl(MotorDM4310 *motor, fp32 targetAngle, fp32 outputPolarity);
-    void deployPitchControl();
+    void updatePitchGravityCompensation();
+    void jointAngleControl(MotorDM4310 *motor,
+                           fp32 targetAngle,
+                           fp32 outputPolarity,
+                           fp32 gravityTorque);
+    void imuPitchControl();
     void frictionControl();
     void feederControl(bool feederSafetyReady);
     void updateFeederSingleTrigger(bool feederSafetyReady);
@@ -149,15 +157,15 @@ private:
     inline void setPitchAngle(const fp32 &targetAngle);
     inline fp32 feederTargetAngularVelocity() const;
 
-    bool m_feederContinuousRequested   = false;
-    bool m_feederSingleRequested       = false;
-    bool m_feederEntryHold             = false;
-    uint32_t m_feederStateStartMs      = 0U;
-    uint32_t m_feederSettleStartMs     = 0U;
-    uint32_t m_feederSingleStartMs     = 0U;
-    uint32_t m_feederLastSingleMs      = 0U;
-    uint32_t m_feederWheelCenterMs     = 0U;
-    uint32_t m_feederJamWindowMs       = 0U;
-    fp32 m_feederJamWindowPosition     = 0.0f;
+    bool m_feederContinuousRequested  = false;
+    bool m_feederSingleRequested      = false;
+    bool m_feederEntryHold            = false;
+    uint32_t m_feederStateStartMs     = 0U;
+    uint32_t m_feederSettleStartMs    = 0U;
+    uint32_t m_feederSingleStartMs    = 0U;
+    uint32_t m_feederLastSingleMs     = 0U;
+    uint32_t m_feederWheelCenterMs    = 0U;
+    uint32_t m_feederJamWindowMs      = 0U;
+    fp32 m_feederJamWindowPosition    = 0.0f;
     fp32 m_feederHealthyStartPosition = 0.0f;
 };

@@ -31,6 +31,13 @@ static bool hasElapsed(uint32_t now, uint32_t start, uint32_t duration)
     return static_cast<uint32_t>(now - start) >= duration;
 }
 
+static fp32 clampValue(fp32 value, fp32 minimum, fp32 maximum)
+{
+    if (value < minimum) return minimum;
+    if (value > maximum) return maximum;
+    return value;
+}
+
 static void applyPitchPidProfile()
 {
     taskENTER_CRITICAL();
@@ -62,9 +69,12 @@ Gimbal::Gimbal(MotorDM4310 *lowerPitchMotor,
       m_lowerPitchJointTargetAngle(0.0f),
       m_upperPitchJointTargetAngle(0.0f),
       m_pitchTargetAngle(0.0f),
+      m_upperPitchGravityTorque(0.0f),
+      m_lowerPitchGravityTorque(0.0f),
       m_frictionState(false),
       m_feederState(false),
       m_isDeployPitchReady(false),
+      m_isFoldLowerReady(false),
       m_remoteControl(DT7_STICK_DEAD_ZONE),
       m_isInitComplete(false)
 {
@@ -213,11 +223,12 @@ void Gimbal::handleModeTransition()
     m_lowerPitchJointTargetAngle = m_lowerPitchMotor->getCurrentAngle();
     m_upperPitchJointTargetAngle = m_upperPitchMotor->getCurrentAngle();
     m_isDeployPitchReady         = false;
+    m_isFoldLowerReady           = false;
     enterFeederIdle(true);
     m_feederWheelArmed = false;
 
-    if (m_gimbalMode == DEPLOY_CONTROL) {
-        setPitchAngle(m_eulerAngle.y);
+    if (m_gimbalMode == FOLD_CONTROL || m_gimbalMode == DEPLOY_CONTROL) {
+        setPitchAngle(0.0f);
     } else {
         m_pitchTargetAngle = m_eulerAngle.y;
     }
@@ -243,30 +254,53 @@ void Gimbal::pitchControl()
             m_lowerPitchJointTargetAngle = m_lowerPitchMotor->getCurrentAngle();
             m_upperPitchJointTargetAngle = m_upperPitchMotor->getCurrentAngle();
             m_isDeployPitchReady         = false;
+            m_isFoldLowerReady           = false;
+            m_upperPitchGravityTorque     = 0.0f;
+            m_lowerPitchGravityTorque     = 0.0f;
             m_lowerPitchMotor->openloopControl(0.0f);
             m_upperPitchMotor->openloopControl(0.0f);
             break;
 
         case FOLD_CONTROL:
             m_isDeployPitchReady = false;
-            planFoldJointTargets(LOWER_PITCH_FOLDED_ANGLE, UPPER_PITCH_FOLDED_ANGLE);
-            jointAngleControl(m_lowerPitchMotor, m_lowerPitchJointTargetAngle, LOWER_PITCH_OUTPUT_POLARITY);
-            jointAngleControl(m_upperPitchMotor, m_upperPitchJointTargetAngle, UPPER_PITCH_OUTPUT_POLARITY);
+            setPitchAngle(0.0f);
+            updatePitchGravityCompensation();
+            planLowerPitchJointTarget(LOWER_PITCH_FOLDED_ANGLE);
+            jointAngleControl(m_lowerPitchMotor,
+                              m_lowerPitchJointTargetAngle,
+                              LOWER_PITCH_OUTPUT_POLARITY,
+                              m_lowerPitchGravityTorque);
+            if (!m_isFoldLowerReady && isLowerPitchReached(LOWER_PITCH_FOLDED_ANGLE)) {
+                m_isFoldLowerReady           = true;
+                m_upperPitchJointTargetAngle = m_upperPitchMotor->getCurrentAngle();
+                upperPitchPID.cascadeClear();
+            }
+            if (m_isFoldLowerReady) {
+                m_upperPitchJointTargetAngle =
+                    rampJointTarget(m_upperPitchJointTargetAngle, UPPER_PITCH_FOLDED_ANGLE);
+                jointAngleControl(m_upperPitchMotor,
+                                  m_upperPitchJointTargetAngle,
+                                  UPPER_PITCH_OUTPUT_POLARITY,
+                                  m_upperPitchGravityTorque);
+            } else {
+                m_upperPitchJointTargetAngle = m_upperPitchMotor->getCurrentAngle();
+                imuPitchControl();
+            }
             break;
 
         case DEPLOY_CONTROL:
-            planFoldJointTargets(LOWER_PITCH_DEPLOYED_ANGLE, UPPER_PITCH_DEPLOYED_ANGLE);
-            jointAngleControl(m_lowerPitchMotor, m_lowerPitchJointTargetAngle, LOWER_PITCH_OUTPUT_POLARITY);
-            if (m_isDeployPitchReady || isDeployReached()) {
-                if (!m_isDeployPitchReady) {
-                    m_isDeployPitchReady = true;
-                    setPitchAngle(m_eulerAngle.y);
-                }
-                deployPitchControl();
-            } else {
-                m_pitchTargetAngle = m_eulerAngle.y;
-                jointAngleControl(m_upperPitchMotor, m_upperPitchJointTargetAngle, UPPER_PITCH_OUTPUT_POLARITY);
+            m_isFoldLowerReady = false;
+            updatePitchGravityCompensation();
+            planLowerPitchJointTarget(LOWER_PITCH_DEPLOYED_ANGLE);
+            jointAngleControl(m_lowerPitchMotor,
+                              m_lowerPitchJointTargetAngle,
+                              LOWER_PITCH_OUTPUT_POLARITY,
+                              m_lowerPitchGravityTorque);
+            if (!m_isDeployPitchReady) {
+                setPitchAngle(0.0f);
+                m_isDeployPitchReady = isDeployReached();
             }
+            imuPitchControl();
             break;
 
         default:
@@ -274,10 +308,9 @@ void Gimbal::pitchControl()
     }
 }
 
-void Gimbal::planFoldJointTargets(fp32 lowerFinalAngle, fp32 upperFinalAngle)
+void Gimbal::planLowerPitchJointTarget(fp32 lowerFinalAngle)
 {
     m_lowerPitchJointTargetAngle = rampJointTarget(m_lowerPitchJointTargetAngle, lowerFinalAngle);
-    m_upperPitchJointTargetAngle = rampJointTarget(m_upperPitchJointTargetAngle, upperFinalAngle);
 }
 
 fp32 Gimbal::rampJointTarget(fp32 currentTarget, fp32 finalTarget) const
@@ -297,30 +330,69 @@ fp32 Gimbal::rampJointTarget(fp32 currentTarget, fp32 finalTarget) const
 
 bool Gimbal::isDeployReached() const
 {
-    const fp32 lowerError = GSRLMath::normalizeDeltaAngle(m_lowerPitchMotor->getCurrentAngle() - LOWER_PITCH_DEPLOYED_ANGLE);
-    const fp32 upperError = GSRLMath::normalizeDeltaAngle(m_upperPitchMotor->getCurrentAngle() - UPPER_PITCH_DEPLOYED_ANGLE);
-    return fabsf(lowerError) < FOLD_JOINT_ANGLE_TOLERANCE &&
-           fabsf(upperError) < FOLD_JOINT_ANGLE_TOLERANCE;
+    return isLowerPitchReached(LOWER_PITCH_DEPLOYED_ANGLE) &&
+           fabsf(m_eulerAngle.y) < PITCH_LEVEL_ANGLE_TOLERANCE;
 }
 
-void Gimbal::jointAngleControl(MotorDM4310 *motor, fp32 targetAngle, fp32 outputPolarity)
+bool Gimbal::isLowerPitchReached(fp32 targetAngle) const
+{
+    const fp32 lowerError =
+        GSRLMath::normalizeDeltaAngle(m_lowerPitchMotor->getCurrentAngle() - targetAngle);
+    return fabsf(lowerError) < FOLD_JOINT_ANGLE_TOLERANCE;
+}
+
+void Gimbal::updatePitchGravityCompensation()
+{
+#if PITCH_GRAVITY_COMPENSATION_ENABLED
+    const fp32 pitchAngle = clampValue(m_eulerAngle.y,
+                                       PITCH_GRAVITY_MODEL_PITCH_MIN,
+                                       PITCH_GRAVITY_MODEL_PITCH_MAX);
+    const fp32 lowerAngle = clampValue(
+        GSRLMath::normalizeDeltaAngle(m_lowerPitchMotor->getCurrentAngle()),
+        PITCH_GRAVITY_MODEL_LOWER_MIN,
+        PITCH_GRAVITY_MODEL_LOWER_MAX);
+
+    m_upperPitchGravityTorque = UPPER_GRAVITY_COS_PITCH_COEFF * cosf(pitchAngle) +
+                                UPPER_GRAVITY_SIN_PITCH_COEFF * sinf(pitchAngle);
+    m_lowerPitchGravityTorque = LOWER_GRAVITY_COS_LOWER_COEFF * cosf(lowerAngle) +
+                                LOWER_GRAVITY_SIN_LOWER_COEFF * sinf(lowerAngle) +
+                                LOWER_GRAVITY_COS_PITCH_COEFF * cosf(pitchAngle) +
+                                LOWER_GRAVITY_SIN_PITCH_COEFF * sinf(pitchAngle);
+#else
+    m_upperPitchGravityTorque = 0.0f;
+    m_lowerPitchGravityTorque = 0.0f;
+#endif
+}
+
+void Gimbal::jointAngleControl(MotorDM4310 *motor,
+                               fp32 targetAngle,
+                               fp32 outputPolarity,
+                               fp32 gravityTorque)
 {
     fp32 fdbData[2] = {
         GSRLMath::normalizeDeltaAngle(motor->getCurrentAngle() - targetAngle),
         motor->getCurrentAngularVelocity()};
 
-    fp32 output = motor->externalClosedloopControl(0.0f, fdbData, 2);
-    motor->openloopControl(output * outputPolarity);
+    const fp32 output = motor->externalClosedloopControl(0.0f, fdbData, 2);
+    const fp32 torqueCommand =
+        clampValue(output * outputPolarity + gravityTorque,
+                   -PITCH_DM4310_TORQUE_COMMAND_LIMIT,
+                   PITCH_DM4310_TORQUE_COMMAND_LIMIT);
+    motor->openloopControl(torqueCommand);
 }
 
-void Gimbal::deployPitchControl()
+void Gimbal::imuPitchControl()
 {
     fp32 fdbData[2] = {
         GSRLMath::normalizeDeltaAngle(m_eulerAngle.y - m_pitchTargetAngle),
         m_imu->getGyro().y};
 
-    fp32 upperOutput = m_upperPitchMotor->externalClosedloopControl(0.0f, fdbData, 2);
-    m_upperPitchMotor->openloopControl(upperOutput * UPPER_PITCH_IMU_OUTPUT_POLARITY);
+    const fp32 upperOutput = m_upperPitchMotor->externalClosedloopControl(0.0f, fdbData, 2);
+    const fp32 torqueCommand =
+        clampValue(upperOutput * UPPER_PITCH_IMU_OUTPUT_POLARITY + m_upperPitchGravityTorque,
+                   -PITCH_DM4310_TORQUE_COMMAND_LIMIT,
+                   PITCH_DM4310_TORQUE_COMMAND_LIMIT);
+    m_upperPitchMotor->openloopControl(torqueCommand);
 }
 
 void Gimbal::frictionControl()

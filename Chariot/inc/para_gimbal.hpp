@@ -38,43 +38,64 @@
 #define UPPER_PITCH_OUTPUT_POLARITY     1.0f
 #define UPPER_PITCH_IMU_OUTPUT_POLARITY (-UPPER_PITCH_OUTPUT_POLARITY)
 
-// Fill these four angles after mechanical calibration. Unit: rad.
-#define LOWER_PITCH_FOLDED_ANGLE   5.110f
-#define UPPER_PITCH_FOLDED_ANGLE   1.100f
-#define LOWER_PITCH_DEPLOYED_ANGLE 0.000f
-#define UPPER_PITCH_DEPLOYED_ANGLE 0.000f
-#define FOLD_JOINT_RAMP_SPEED      2.0f
-#define FOLD_JOINT_ANGLE_TOLERANCE 0.1f
+// Gravity-compensation model identified from the five lower-joint-angle CSV
+// measurements on 2026-07-28. The fitted direction/hysteresis term is
+// intentionally excluded: these coefficients describe the d = 0 gravity
+// midline in the final DM4310 torque-command sign convention.
+#define PITCH_GRAVITY_COMPENSATION_ENABLED 1U
+#define PITCH_GRAVITY_MODEL_PITCH_MIN      -0.5131f
+#define PITCH_GRAVITY_MODEL_PITCH_MAX      0.5164f
+#define PITCH_GRAVITY_MODEL_LOWER_MIN      -0.9699f
+#define PITCH_GRAVITY_MODEL_LOWER_MAX      0.0000f
 
-#define PITCH_TARGET_UPPER_LIMIT   0.6f
-#define PITCH_TARGET_LOWER_LIMIT   -0.6f
+#define UPPER_GRAVITY_COS_PITCH_COEFF      -0.782976f
+#define UPPER_GRAVITY_SIN_PITCH_COEFF      -0.060342f
+
+#define LOWER_GRAVITY_COS_LOWER_COEFF      0.562788f
+#define LOWER_GRAVITY_SIN_LOWER_COEFF      -3.286997f
+#define LOWER_GRAVITY_COS_PITCH_COEFF      -0.894850f
+#define LOWER_GRAVITY_SIN_PITCH_COEFF      -0.048572f
+
+// Both pitch DM4310 instances are configured with TMAX = 10 N.m.
+#define PITCH_DM4310_TORQUE_COMMAND_LIMIT 10.0f
+
+// Fill these lower-joint angles after mechanical calibration. Unit: rad.
+#define LOWER_PITCH_FOLDED_ANGLE    5.110f
+#define UPPER_PITCH_FOLDED_ANGLE    1.100f
+#define LOWER_PITCH_DEPLOYED_ANGLE  0.000f
+#define FOLD_JOINT_RAMP_SPEED       2.0f
+#define FOLD_JOINT_ANGLE_TOLERANCE  0.1f
+#define PITCH_LEVEL_ANGLE_TOLERANCE 0.05f
+
+#define PITCH_TARGET_UPPER_LIMIT    0.6f
+#define PITCH_TARGET_LOWER_LIMIT    -0.6f
 
 /******************************************************************************
  *                            PID parameters
  ******************************************************************************/
-#define LOWER_PITCH_OUTER_KP             42.0f
-#define LOWER_PITCH_OUTER_KI             0.5f
+#define LOWER_PITCH_OUTER_KP             28.0f
+#define LOWER_PITCH_OUTER_KI             0.1f
 #define LOWER_PITCH_OUTER_KD             0.0f
-#define LOWER_PITCH_OUTER_OUT_LIMIT      11.0f // 11
+#define LOWER_PITCH_OUTER_OUT_LIMIT      5.5f
 #define LOWER_PITCH_OUTER_IOUT_LIMIT     1.0f
-#define LOWER_PITCH_INNER_KP             0.85f
+#define LOWER_PITCH_INNER_KP             1.0f
 #define LOWER_PITCH_INNER_KI             0.0f
-#define LOWER_PITCH_INNER_KD             0.08f
-#define LOWER_PITCH_INNER_OUT_LIMIT      10.0f
+#define LOWER_PITCH_INNER_KD             0.05f
+#define LOWER_PITCH_INNER_OUT_LIMIT      5.5f
 #define LOWER_PITCH_INNER_IOUT_LIMIT     0.5f
-#define LOWER_PITCH_INNER_LOWPASS_FILTER 0.9f
+#define LOWER_PITCH_INNER_LOWPASS_FILTER 0.95f
 
-#define UPPER_PITCH_OUTER_KP             40.0f
-#define UPPER_PITCH_OUTER_KI             1.2f
-#define UPPER_PITCH_OUTER_KD             80.0f
-#define UPPER_PITCH_OUTER_OUT_LIMIT      10.0f // 10
-#define UPPER_PITCH_OUTER_IOUT_LIMIT     0.5f
-#define UPPER_PITCH_INNER_KP             0.80f
+#define UPPER_PITCH_OUTER_KP             31.0f
+#define UPPER_PITCH_OUTER_KI             0.4f
+#define UPPER_PITCH_OUTER_KD             12.0f
+#define UPPER_PITCH_OUTER_OUT_LIMIT      5.5f // 5.5
+#define UPPER_PITCH_OUTER_IOUT_LIMIT     1.0f
+#define UPPER_PITCH_INNER_KP             0.70f
 #define UPPER_PITCH_INNER_KI             0.00f
-#define UPPER_PITCH_INNER_KD             0.05f
-#define UPPER_PITCH_INNER_OUT_LIMIT      10.0f
-#define UPPER_PITCH_INNER_IOUT_LIMIT     0.5f
-#define UPPER_PITCH_INNER_LOWPASS_FILTER 0.9f
+#define UPPER_PITCH_INNER_KD             0.1f
+#define UPPER_PITCH_INNER_OUT_LIMIT      5.5f
+#define UPPER_PITCH_INNER_IOUT_LIMIT     0.6f
+#define UPPER_PITCH_INNER_LOWPASS_FILTER 0.95f
 
 #define FRICTION_KP                      380.0f
 #define FRICTION_KI                      0.0f
@@ -147,10 +168,10 @@
 #define EKF_CHI_SQUARE_THRESHOLD    4.0e-8f
 #define EKF_TASK_PERIOD_MS          5U
 
-// Calibrated with the BMI088 stabilized at 42 degC.
-#define GYRO_OFFSET_X             -0.000713f
-#define GYRO_OFFSET_Y             -0.000622f
-#define GYRO_OFFSET_Z             -0.001804f
+// First C-board BMI088 calibration at 42 degC.
+#define GYRO_OFFSET_X             -0.002845f
+#define GYRO_OFFSET_Y             0.003159f
+#define GYRO_OFFSET_Z             0.004362f
 #define ACCEL_OFFSET_X            0.0f
 #define ACCEL_OFFSET_Y            0.0f
 #define ACCEL_OFFSET_Z            0.0f

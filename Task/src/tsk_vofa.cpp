@@ -228,25 +228,29 @@ static void registerParameterListeners()
 
 static void writeGimbalWaveData()
 {
+    // Gravity-compensation measurement channels:
+    // CH0: lower Pitch motor angle, rad [0, 2PI)
+    // CH1: upper Pitch motor angle, rad [0, 2PI)
+    // CH2: IMU Pitch, rad
+    // CH3: upper Pitch PID inner-loop output
+    // CH4: lower Pitch PID inner-loop output
+    // CH5: calibrated Gyro Y, rad/s
+    // CH6: lower Pitch motor angular velocity, rad/s
+    // CH7: upper Pitch motor angular velocity, rad/s
+    // CH8: IMU Pitch target angle, rad
+    // CH9: lower Pitch joint target angle, rad
     vofa.writeData(gimbal.m_lowerPitchMotor->getCurrentAngle());
     vofa.writeData(gimbal.m_upperPitchMotor->getCurrentAngle());
-    // vofa.writeData(gimbal.m_pitchTargetAngle);
-    // vofa.writeData(gimbal.m_eulerAngle.y);
-    // vofa.writeData(gimbal.m_lowerPitchMotor->getCurrentAngularVelocity());
-    // vofa.writeData(gimbal.m_upperPitchMotor->getCurrentAngularVelocity());
-    // CH1/CH2/CH3: IMU temperature, target temperature, heater PID output
-    // vofa.writeData(imuTempPID.pidGetData().feedBackData);
-    // vofa.writeData(gimbal.m_imuControlConfig.targetTemperature);
-    // vofa.writeData(imuTempPID.pidGetData().output);
-    // CH4/CH5/CH6: Roll(X), Pitch(Y), Yaw(Z), unit: rad
-    vofa.writeData(gimbal.m_eulerAngle.x);
     vofa.writeData(gimbal.m_eulerAngle.y);
-    vofa.writeData(gimbal.m_eulerAngle.z);
-    // CH7/CH8/CH9: calibrated gyro X/Y/Z, unit: rad/s
-    vofa.writeData(gimbal.m_imu->getGyro().x);
+    vofa.writeData(upperPitchPID.getInnerLoop().pidGetData().output);
+    vofa.writeData(lowerPitchPID.getInnerLoop().pidGetData().output);
     vofa.writeData(gimbal.m_imu->getGyro().y);
-    vofa.writeData(gimbal.m_imu->getGyro().z);
-    // CH10-CH16: friction/feeder telemetry retained from main
+    vofa.writeData(gimbal.m_lowerPitchMotor->getCurrentAngularVelocity());
+    vofa.writeData(gimbal.m_upperPitchMotor->getCurrentAngularVelocity());
+    vofa.writeData(gimbal.m_pitchTargetAngle);
+    vofa.writeData(gimbal.m_lowerPitchJointTargetAngle);
+
+    // Other telemetry is not required during gravity-compensation measurement.
     // vofa.writeData(gimbal.m_leftFrictionMotor->getCurrentAngularVelocity() * 60.0f / (2.0f * M_PI));
     // vofa.writeData(gimbal.m_rightFrictionMotor->getCurrentAngularVelocity() * 60.0f / (2.0f * M_PI));
     // vofa.writeData(gimbal.m_feederMotor->getCurrentAngularVelocity() * 60.0f / (2.0f * M_PI));
@@ -254,8 +258,6 @@ static void writeGimbalWaveData()
     // vofa.writeData(leftFrictionPID.pidGetData().output);
     // vofa.writeData(rightFrictionPID.pidGetData().output);
     // vofa.writeData(feederPID.pidGetData().output);
-    vofa.writeData(upperPitchPID.getInnerLoop().pidGetData().output);
-    vofa.writeData(lowerPitchPID.getInnerLoop().pidGetData().output);
 }
 
 extern "C" void vofa_task(void *argument)
