@@ -59,6 +59,12 @@
 // Both pitch DM4310 instances are configured with TMAX = 10 N.m.
 #define PITCH_DM4310_TORQUE_COMMAND_LIMIT 10.0f
 
+// Compensate the reaction torque applied to the lower arm by the upper Pitch
+// motor's dynamic PID command. The upper gravity term is intentionally
+// excluded because it is already represented by the identified gravity model.
+#define PITCH_DYNAMIC_COUPLING_COMPENSATION_ENABLED 1U
+#define LOWER_UPPER_DYNAMIC_COUPLING_GAIN           0.05f
+
 // Fill these lower-joint angles after mechanical calibration. Unit: rad.
 #define LOWER_PITCH_FOLDED_ANGLE    5.110f
 #define UPPER_PITCH_FOLDED_ANGLE    1.100f
@@ -73,21 +79,21 @@
 /******************************************************************************
  *                            PID parameters
  ******************************************************************************/
-#define LOWER_PITCH_OUTER_KP             28.0f
-#define LOWER_PITCH_OUTER_KI             0.1f
+#define LOWER_PITCH_OUTER_KP             24.0f
+#define LOWER_PITCH_OUTER_KI             0.3f
 #define LOWER_PITCH_OUTER_KD             0.0f
 #define LOWER_PITCH_OUTER_OUT_LIMIT      5.5f
 #define LOWER_PITCH_OUTER_IOUT_LIMIT     1.0f
-#define LOWER_PITCH_INNER_KP             1.0f
+#define LOWER_PITCH_INNER_KP             0.8f
 #define LOWER_PITCH_INNER_KI             0.0f
-#define LOWER_PITCH_INNER_KD             0.05f
+#define LOWER_PITCH_INNER_KD             0.5f
 #define LOWER_PITCH_INNER_OUT_LIMIT      5.5f
 #define LOWER_PITCH_INNER_IOUT_LIMIT     0.5f
-#define LOWER_PITCH_INNER_LOWPASS_FILTER 0.95f
+#define LOWER_PITCH_INNER_LOWPASS_FILTER 0.8f
 
-#define UPPER_PITCH_OUTER_KP             31.0f
-#define UPPER_PITCH_OUTER_KI             0.4f
-#define UPPER_PITCH_OUTER_KD             12.0f
+#define UPPER_PITCH_OUTER_KP             24.0f
+#define UPPER_PITCH_OUTER_KI             0.2f
+#define UPPER_PITCH_OUTER_KD             3.0f
 #define UPPER_PITCH_OUTER_OUT_LIMIT      5.5f // 5.5
 #define UPPER_PITCH_OUTER_IOUT_LIMIT     1.0f
 #define UPPER_PITCH_INNER_KP             0.70f

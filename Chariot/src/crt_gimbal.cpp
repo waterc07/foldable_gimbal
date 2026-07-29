@@ -71,6 +71,8 @@ Gimbal::Gimbal(MotorDM4310 *lowerPitchMotor,
       m_pitchTargetAngle(0.0f),
       m_upperPitchGravityTorque(0.0f),
       m_lowerPitchGravityTorque(0.0f),
+      m_upperPitchDynamicTorque(0.0f),
+      m_lowerPitchCouplingTorque(0.0f),
       m_frictionState(false),
       m_feederState(false),
       m_isDeployPitchReady(false),
@@ -224,6 +226,8 @@ void Gimbal::handleModeTransition()
     m_upperPitchJointTargetAngle = m_upperPitchMotor->getCurrentAngle();
     m_isDeployPitchReady         = false;
     m_isFoldLowerReady           = false;
+    m_upperPitchDynamicTorque     = 0.0f;
+    m_lowerPitchCouplingTorque    = 0.0f;
     enterFeederIdle(true);
     m_feederWheelArmed = false;
 
@@ -257,12 +261,15 @@ void Gimbal::pitchControl()
             m_isFoldLowerReady           = false;
             m_upperPitchGravityTorque     = 0.0f;
             m_lowerPitchGravityTorque     = 0.0f;
+            m_upperPitchDynamicTorque     = 0.0f;
+            m_lowerPitchCouplingTorque    = 0.0f;
             m_lowerPitchMotor->openloopControl(0.0f);
             m_upperPitchMotor->openloopControl(0.0f);
             break;
 
         case FOLD_CONTROL:
             m_isDeployPitchReady = false;
+            m_lowerPitchCouplingTorque = 0.0f;
             setPitchAngle(0.0f);
             updatePitchGravityCompensation();
             planLowerPitchJointTarget(LOWER_PITCH_FOLDED_ANGLE);
@@ -276,6 +283,7 @@ void Gimbal::pitchControl()
                 upperPitchPID.cascadeClear();
             }
             if (m_isFoldLowerReady) {
+                m_upperPitchDynamicTorque = 0.0f;
                 m_upperPitchJointTargetAngle =
                     rampJointTarget(m_upperPitchJointTargetAngle, UPPER_PITCH_FOLDED_ANGLE);
                 jointAngleControl(m_upperPitchMotor,
@@ -291,11 +299,19 @@ void Gimbal::pitchControl()
         case DEPLOY_CONTROL:
             m_isFoldLowerReady = false;
             updatePitchGravityCompensation();
+#if PITCH_DYNAMIC_COUPLING_COMPENSATION_ENABLED
+            m_lowerPitchCouplingTorque =
+                m_isDeployPitchReady
+                    ? LOWER_UPPER_DYNAMIC_COUPLING_GAIN * m_upperPitchDynamicTorque
+                    : 0.0f;
+#else
+            m_lowerPitchCouplingTorque = 0.0f;
+#endif
             planLowerPitchJointTarget(LOWER_PITCH_DEPLOYED_ANGLE);
             jointAngleControl(m_lowerPitchMotor,
                               m_lowerPitchJointTargetAngle,
                               LOWER_PITCH_OUTPUT_POLARITY,
-                              m_lowerPitchGravityTorque);
+                              m_lowerPitchGravityTorque + m_lowerPitchCouplingTorque);
             if (!m_isDeployPitchReady) {
                 setPitchAngle(0.0f);
                 m_isDeployPitchReady = isDeployReached();
@@ -388,8 +404,9 @@ void Gimbal::imuPitchControl()
         m_imu->getGyro().y};
 
     const fp32 upperOutput = m_upperPitchMotor->externalClosedloopControl(0.0f, fdbData, 2);
+    m_upperPitchDynamicTorque = upperOutput * UPPER_PITCH_IMU_OUTPUT_POLARITY;
     const fp32 torqueCommand =
-        clampValue(upperOutput * UPPER_PITCH_IMU_OUTPUT_POLARITY + m_upperPitchGravityTorque,
+        clampValue(m_upperPitchDynamicTorque + m_upperPitchGravityTorque,
                    -PITCH_DM4310_TORQUE_COMMAND_LIMIT,
                    PITCH_DM4310_TORQUE_COMMAND_LIMIT);
     m_upperPitchMotor->openloopControl(torqueCommand);

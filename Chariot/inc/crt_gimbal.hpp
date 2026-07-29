@@ -58,6 +58,8 @@ public:
     fp32 m_pitchTargetAngle;
     fp32 m_upperPitchGravityTorque;
     fp32 m_lowerPitchGravityTorque;
+    fp32 m_upperPitchDynamicTorque;
+    fp32 m_lowerPitchCouplingTorque;
     bool m_frictionState;
     bool m_feederState;
     bool m_isDeployPitchReady;
