@@ -63,7 +63,7 @@
 // motor's dynamic PID command. The upper gravity term is intentionally
 // excluded because it is already represented by the identified gravity model.
 #define PITCH_DYNAMIC_COUPLING_COMPENSATION_ENABLED 1U
-#define LOWER_UPPER_DYNAMIC_COUPLING_GAIN           0.05f
+#define LOWER_UPPER_DYNAMIC_COUPLING_GAIN           +0.05f
 
 // Fill these lower-joint angles after mechanical calibration. Unit: rad.
 #define LOWER_PITCH_FOLDED_ANGLE    5.110f
