@@ -25,6 +25,7 @@ extern SimplePID imuTempPID;
 extern Gimbal gimbal;
 
 static Vofa<37> vofa;
+static LowPassFilter<fp32> feederActualBulletFrequencyLPF(FEEDER_ACTUAL_BULLET_FREQ_LPF_ALPHA);
 
 static void applySimplePidParam(SimplePID &pid, SimplePID::PIDParam &param)
 {
@@ -239,16 +240,16 @@ static void writeGimbalWaveData()
     // CH7: upper Pitch motor angular velocity, rad/s
     // CH8: IMU Pitch target angle, rad
     // CH9: lower Pitch joint target angle, rad
-    vofa.writeData(gimbal.m_lowerPitchMotor->getCurrentAngle());
-    vofa.writeData(gimbal.m_upperPitchMotor->getCurrentAngle());
-    vofa.writeData(gimbal.m_eulerAngle.y);
-    vofa.writeData(upperPitchPID.getInnerLoop().pidGetData().output);
-    vofa.writeData(lowerPitchPID.getInnerLoop().pidGetData().output);
-    vofa.writeData(gimbal.m_imu->getGyro().y);
-    vofa.writeData(gimbal.m_lowerPitchMotor->getCurrentAngularVelocity());
-    vofa.writeData(gimbal.m_upperPitchMotor->getCurrentAngularVelocity());
-    vofa.writeData(gimbal.m_pitchTargetAngle);
-    vofa.writeData(gimbal.m_lowerPitchJointTargetAngle);
+    // vofa.writeData(gimbal.m_lowerPitchMotor->getCurrentAngle());
+    // vofa.writeData(gimbal.m_upperPitchMotor->getCurrentAngle());
+    // vofa.writeData(gimbal.m_eulerAngle.y);
+    // vofa.writeData(upperPitchPID.getInnerLoop().pidGetData().output);
+    // vofa.writeData(lowerPitchPID.getInnerLoop().pidGetData().output);
+    // vofa.writeData(gimbal.m_imu->getGyro().y);
+    // vofa.writeData(gimbal.m_lowerPitchMotor->getCurrentAngularVelocity());
+    // vofa.writeData(gimbal.m_upperPitchMotor->getCurrentAngularVelocity());
+    // vofa.writeData(gimbal.m_pitchTargetAngle);
+    // vofa.writeData(gimbal.m_lowerPitchJointTargetAngle);
 
     // Other telemetry is not required during gravity-compensation measurement.
     // vofa.writeData(gimbal.m_leftFrictionMotor->getCurrentAngularVelocity() * 60.0f / (2.0f * M_PI));
@@ -257,7 +258,20 @@ static void writeGimbalWaveData()
     // vofa.writeData(feederBulletFrequencyHz);
     // vofa.writeData(leftFrictionPID.pidGetData().output);
     // vofa.writeData(rightFrictionPID.pidGetData().output);
-    // vofa.writeData(feederPID.pidGetData().output);
+    // Feeder single-shot telemetry (feeder output shaft units):
+    // CH0: feeder velocity-loop output
+    // CH1: feeder output-shaft accumulated position, rad
+    // CH2: feeder output-shaft target position, rad
+    // CH3: actual feeder bullet frequency calculated from output-shaft speed, Hz
+    const fp32 feederActualBulletFrequencyRawHz =
+        fabsf(gimbal.m_feederMotor->getCurrentAngularVelocity()) *
+        FEEDER_BULLET_SLOT_COUNT / (2.0f * MATH_PI);
+    const fp32 feederActualBulletFrequencyHz =
+        feederActualBulletFrequencyLPF.filterCalculate(feederActualBulletFrequencyRawHz);
+    vofa.writeData(feederPID.pidGetData().output);
+    vofa.writeData(gimbal.m_feederOutputPosition);
+    vofa.writeData(gimbal.m_feederTargetPosition);
+    vofa.writeData(feederActualBulletFrequencyHz);
 }
 
 extern "C" void vofa_task(void *argument)

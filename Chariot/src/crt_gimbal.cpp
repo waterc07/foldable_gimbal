@@ -101,6 +101,7 @@ void Gimbal::controlLoop()
     updateCanLoadMonitor();
 
     modeSelect();
+    applyMotorDisconnectSafety();
     if (m_canFaultLatched) forceCanSafeState();
     handleModeTransition();
     targetOrientationPlan();
@@ -201,6 +202,16 @@ void Gimbal::modeSelect()
             return;
     }
 
+    // Do not allow the operator to pre-arm the shooter while the gimbal is
+    // still moving toward the fully deployed pose. A fresh command is required
+    // after the deploy interlock has released.
+    if (!m_isDeployPitchReady) {
+        m_frictionState             = false;
+        m_feederState               = false;
+        m_feederContinuousRequested = false;
+        return;
+    }
+
     if (m_remoteControl.getLeftSwitchEvent() ==
         RemoteControl::SwitchEvent3Pos::SWITCH_TOGGLE_MIDDLE_UP) {
         m_frictionState = !m_frictionState;
@@ -226,8 +237,8 @@ void Gimbal::handleModeTransition()
     m_upperPitchJointTargetAngle = m_upperPitchMotor->getCurrentAngle();
     m_isDeployPitchReady         = false;
     m_isFoldLowerReady           = false;
-    m_upperPitchDynamicTorque     = 0.0f;
-    m_lowerPitchCouplingTorque    = 0.0f;
+    m_upperPitchDynamicTorque    = 0.0f;
+    m_lowerPitchCouplingTorque   = 0.0f;
     enterFeederIdle(true);
     m_feederWheelArmed = false;
 
@@ -259,16 +270,16 @@ void Gimbal::pitchControl()
             m_upperPitchJointTargetAngle = m_upperPitchMotor->getCurrentAngle();
             m_isDeployPitchReady         = false;
             m_isFoldLowerReady           = false;
-            m_upperPitchGravityTorque     = 0.0f;
-            m_lowerPitchGravityTorque     = 0.0f;
-            m_upperPitchDynamicTorque     = 0.0f;
-            m_lowerPitchCouplingTorque    = 0.0f;
+            m_upperPitchGravityTorque    = 0.0f;
+            m_lowerPitchGravityTorque    = 0.0f;
+            m_upperPitchDynamicTorque    = 0.0f;
+            m_lowerPitchCouplingTorque   = 0.0f;
             m_lowerPitchMotor->openloopControl(0.0f);
             m_upperPitchMotor->openloopControl(0.0f);
             break;
 
         case FOLD_CONTROL:
-            m_isDeployPitchReady = false;
+            m_isDeployPitchReady       = false;
             m_lowerPitchCouplingTorque = 0.0f;
             setPitchAngle(0.0f);
             updatePitchGravityCompensation();
@@ -403,7 +414,7 @@ void Gimbal::imuPitchControl()
         GSRLMath::normalizeDeltaAngle(m_eulerAngle.y - m_pitchTargetAngle),
         m_imu->getGyro().y};
 
-    const fp32 upperOutput = m_upperPitchMotor->externalClosedloopControl(0.0f, fdbData, 2);
+    const fp32 upperOutput    = m_upperPitchMotor->externalClosedloopControl(0.0f, fdbData, 2);
     m_upperPitchDynamicTorque = upperOutput * UPPER_PITCH_IMU_OUTPUT_POLARITY;
     const fp32 torqueCommand =
         clampValue(m_upperPitchDynamicTorque + m_upperPitchGravityTorque,
@@ -735,7 +746,9 @@ void Gimbal::resetFeederJamWindow()
 
 fp32 Gimbal::feederOutputPosition() const
 {
-    return m_feederMotor->getCurrentRevolutions() * 2.0f * MATH_PI / 36.0f;
+    // Bench-verified firmware feedback is motor-side position. Convert it to
+    // feeder output-shaft position with the DM-S2325 reduction ratio.
+    return m_feederMotor->getCurrentRevolutions() * 2.0f * MATH_PI / FEEDER_DM2325_GEARBOX_RATIO;
 }
 
 void Gimbal::transmitGimbalMotorData()
@@ -788,6 +801,43 @@ void Gimbal::mergeDjiMotorControlData(MotorGM6020 *motor)
     m_frictionFeederControlData[offset + 1] = motorData[offset + 1];
 }
 
+void Gimbal::applyMotorDisconnectSafety()
+{
+    bool motorDisconnected = false;
+
+    if (!m_lowerPitchMotor->isMotorConected()) {
+        m_lowerPitchMotor->openloopControl(0.0f);
+        motorDisconnected = true;
+    }
+    if (!m_upperPitchMotor->isMotorConected()) {
+        m_upperPitchMotor->openloopControl(0.0f);
+        motorDisconnected = true;
+    }
+    if (!m_leftFrictionMotor->isMotorConected()) {
+        m_leftFrictionMotor->openloopControl(0.0f);
+        motorDisconnected = true;
+    }
+    if (!m_rightFrictionMotor->isMotorConected()) {
+        m_rightFrictionMotor->openloopControl(0.0f);
+        motorDisconnected = true;
+    }
+    if (!m_feederMotor->isMotorConected()) {
+        m_feederMotor->openloopControl(0.0f);
+        motorDisconnected = true;
+    }
+
+    if (motorDisconnected) m_motorDisconnectFaultLatched = true;
+    if (!m_motorDisconnectFaultLatched) return;
+
+    forceCanSafeState();
+
+    const bool rearmRequested = !motorDisconnected &&
+                                m_remoteControl.isConnected() &&
+                                m_remoteControl.getRightSwitchStatus() ==
+                                    RemoteControl::SwitchStatus3Pos::SWITCH_DOWN;
+    if (rearmRequested) m_motorDisconnectFaultLatched = false;
+}
+
 void Gimbal::updateCanLoadMonitor()
 {
     static uint32_t lastSampleTick   = HAL_GetTick();
@@ -829,9 +879,12 @@ void Gimbal::updateCanLoadMonitor()
 
 void Gimbal::forceCanSafeState()
 {
-    m_gimbalMode    = GIMBAL_NO_FORCE;
-    m_frictionState = false;
-    m_feederState   = false;
+    m_gimbalMode                = GIMBAL_NO_FORCE;
+    m_frictionState             = false;
+    m_feederState               = false;
+    m_feederContinuousRequested = false;
+    m_feederSingleRequested     = false;
+    m_feederWheelArmed          = false;
 }
 
 void Gimbal::latchCanFault()

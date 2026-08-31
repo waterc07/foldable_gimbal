@@ -79,58 +79,60 @@
 /******************************************************************************
  *                            PID parameters
  ******************************************************************************/
-#define LOWER_PITCH_OUTER_KP             24.0f
-#define LOWER_PITCH_OUTER_KI             0.3f
-#define LOWER_PITCH_OUTER_KD             0.0f
-#define LOWER_PITCH_OUTER_OUT_LIMIT      5.5f
-#define LOWER_PITCH_OUTER_IOUT_LIMIT     1.0f
-#define LOWER_PITCH_INNER_KP             0.8f
-#define LOWER_PITCH_INNER_KI             0.0f
-#define LOWER_PITCH_INNER_KD             0.5f
-#define LOWER_PITCH_INNER_OUT_LIMIT      5.5f
-#define LOWER_PITCH_INNER_IOUT_LIMIT     0.5f
-#define LOWER_PITCH_INNER_LOWPASS_FILTER 0.8f
+#define LOWER_PITCH_OUTER_KP                24.0f
+#define LOWER_PITCH_OUTER_KI                0.3f
+#define LOWER_PITCH_OUTER_KD                0.0f
+#define LOWER_PITCH_OUTER_OUT_LIMIT         5.5f
+#define LOWER_PITCH_OUTER_IOUT_LIMIT        1.0f
+#define LOWER_PITCH_INNER_KP                0.8f
+#define LOWER_PITCH_INNER_KI                0.0f
+#define LOWER_PITCH_INNER_KD                0.5f
+#define LOWER_PITCH_INNER_OUT_LIMIT         5.5f
+#define LOWER_PITCH_INNER_IOUT_LIMIT        0.5f
+#define LOWER_PITCH_INNER_LOWPASS_FILTER    0.8f
 
-#define UPPER_PITCH_OUTER_KP             24.0f
-#define UPPER_PITCH_OUTER_KI             0.2f
-#define UPPER_PITCH_OUTER_KD             3.0f
-#define UPPER_PITCH_OUTER_OUT_LIMIT      5.5f // 5.5
-#define UPPER_PITCH_OUTER_IOUT_LIMIT     1.0f
-#define UPPER_PITCH_INNER_KP             0.70f
-#define UPPER_PITCH_INNER_KI             0.00f
-#define UPPER_PITCH_INNER_KD             0.1f
-#define UPPER_PITCH_INNER_OUT_LIMIT      5.5f
-#define UPPER_PITCH_INNER_IOUT_LIMIT     0.6f
-#define UPPER_PITCH_INNER_LOWPASS_FILTER 0.95f
+#define UPPER_PITCH_OUTER_KP                24.0f
+#define UPPER_PITCH_OUTER_KI                0.2f
+#define UPPER_PITCH_OUTER_KD                3.0f
+#define UPPER_PITCH_OUTER_OUT_LIMIT         5.5f // 5.5
+#define UPPER_PITCH_OUTER_IOUT_LIMIT        1.0f
+#define UPPER_PITCH_INNER_KP                0.70f
+#define UPPER_PITCH_INNER_KI                0.00f
+#define UPPER_PITCH_INNER_KD                0.1f
+#define UPPER_PITCH_INNER_OUT_LIMIT         5.5f
+#define UPPER_PITCH_INNER_IOUT_LIMIT        0.6f
+#define UPPER_PITCH_INNER_LOWPASS_FILTER    0.95f
 
-#define FRICTION_KP                      380.0f
-#define FRICTION_KI                      0.0f
-#define FRICTION_KD                      0.0f
-#define FRICTION_OUT_LIMIT               15000.0f
-#define FRICTION_IOUT_LIMIT              2000.0f
-#define FRICTION_TARGET_ANGULAR_VELOCITY 640.0f
+#define FRICTION_KP                         380.0f
+#define FRICTION_KI                         0.0f
+#define FRICTION_KD                         0.0f
+#define FRICTION_OUT_LIMIT                  15000.0f
+#define FRICTION_IOUT_LIMIT                 2000.0f
+#define FRICTION_TARGET_ANGULAR_VELOCITY    640.0f
 
-#define FEEDER_KP                        50.0f
-#define FEEDER_KI                        0.2f
-#define FEEDER_KD                        0.0f
-#define FEEDER_OUT_LIMIT                 8.0f
-#define FEEDER_IOUT_LIMIT                0.8f
-#define FEEDER_BULLET_SLOT_COUNT         8.0f
-#define FEEDER_BULLET_FREQ_HZ            28.0f
-#define FEEDER_TARGET_DIRECTION          -1.0f
+#define FEEDER_KP                           50.0f
+#define FEEDER_KI                           0.2f
+#define FEEDER_KD                           0.0f
+#define FEEDER_OUT_LIMIT                    8.0f
+#define FEEDER_IOUT_LIMIT                   0.8f
+#define FEEDER_DM2325_GEARBOX_RATIO         25.0f
+#define FEEDER_BULLET_SLOT_COUNT            8.0f
+#define FEEDER_BULLET_FREQ_HZ               28.0f
+#define FEEDER_ACTUAL_BULLET_FREQ_LPF_ALPHA 0.10f
+#define FEEDER_TARGET_DIRECTION             -1.0f
 
 // Feeder single-shot / anti-jam cascade PID. Position and velocity use the
 // feeder output shaft units: rad and rad/s. The inner-loop output is DM2325
 // torque command. Keep its limits within the DM2325 TMAX used at construction.
-#define FEEDER_POSITION_OUTER_KP          18.0f
-#define FEEDER_POSITION_OUTER_KI          0.0f
-#define FEEDER_POSITION_OUTER_KD          0.0f
-#define FEEDER_POSITION_OUTER_OUT_LIMIT   18.0f
+#define FEEDER_POSITION_OUTER_KP          20.0f
+#define FEEDER_POSITION_OUTER_KI          1.0f
+#define FEEDER_POSITION_OUTER_KD          1.0f
+#define FEEDER_POSITION_OUTER_OUT_LIMIT   8.0f
 #define FEEDER_POSITION_OUTER_IOUT_LIMIT  2.0f
-#define FEEDER_POSITION_INNER_KP          0.25f
-#define FEEDER_POSITION_INNER_KI          0.02f
+#define FEEDER_POSITION_INNER_KP          0.3f
+#define FEEDER_POSITION_INNER_KI          0.0f
 #define FEEDER_POSITION_INNER_KD          0.0f
-#define FEEDER_POSITION_INNER_OUT_LIMIT   1.0f
+#define FEEDER_POSITION_INNER_OUT_LIMIT   5.0f
 #define FEEDER_POSITION_INNER_IOUT_LIMIT  0.2f
 
 #define FEEDER_SINGLE_POSITION_TOLERANCE  0.035f

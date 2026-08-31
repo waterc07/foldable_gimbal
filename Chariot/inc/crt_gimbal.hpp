@@ -64,6 +64,7 @@ public:
     bool m_feederState;
     bool m_isDeployPitchReady;
     bool m_isFoldLowerReady;
+    bool m_motorDisconnectFaultLatched = false;
     DR16RemoteControl m_remoteControl;
     bool m_isInitComplete;
     FeederMode m_feederMode             = FEEDER_IDLE;
@@ -151,6 +152,7 @@ private:
     fp32 feederOutputPosition() const;
     void transmitGimbalMotorData();
     void mergeDjiMotorControlData(MotorGM6020 *motor);
+    void applyMotorDisconnectSafety();
     void forceCanSafeState();
     void latchCanFault();
     void updateCanTxHealth(bool txCycleSucceeded);
