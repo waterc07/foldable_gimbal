@@ -1,7 +1,7 @@
 /**
  ******************************************************************************
  * @file           : tsk_vofa.cpp
- * @brief          : VOFA telemetry task on USART6
+ * @brief          : USART6 上的 VOFA 遥测任务
  ******************************************************************************
  */
 
@@ -14,26 +14,9 @@ extern CascadePID::PIDParam upperPitchOuterParam;
 extern CascadePID::PIDParam upperPitchInnerParam;
 extern CascadePID lowerPitchPID;
 extern CascadePID upperPitchPID;
-extern SimplePID::PIDParam frictionPIDParam;
-extern SimplePID leftFrictionPID;
-extern SimplePID rightFrictionPID;
-extern SimplePID::PIDParam feederPIDParam;
-extern SimplePID feederPID;
-extern fp32 feederBulletFrequencyHz;
-extern SimplePID::PIDParam imuTempPIDParam;
-extern SimplePID imuTempPID;
 extern Gimbal gimbal;
 
-static Vofa<37> vofa;
-static LowPassFilter<fp32> feederActualBulletFrequencyLPF(FEEDER_ACTUAL_BULLET_FREQ_LPF_ALPHA);
-
-static void applySimplePidParam(SimplePID &pid, SimplePID::PIDParam &param)
-{
-    UBaseType_t irqState = taskENTER_CRITICAL_FROM_ISR();
-    pid.pidSetParam(param);
-    pid.pidClear();
-    taskEXIT_CRITICAL_FROM_ISR(irqState);
-}
+static Vofa<14> vofa;
 
 static void applyLowerPitchPidParam()
 {
@@ -51,21 +34,6 @@ static void applyUpperPitchPidParam()
     upperPitchPID.getInnerLoop().pidSetParam(upperPitchInnerParam);
     upperPitchPID.cascadeClear();
     taskEXIT_CRITICAL_FROM_ISR(irqState);
-}
-
-static void applyFrictionPidParam()
-{
-    UBaseType_t irqState = taskENTER_CRITICAL_FROM_ISR();
-    leftFrictionPID.pidSetParam(frictionPIDParam);
-    leftFrictionPID.pidClear();
-    rightFrictionPID.pidSetParam(frictionPIDParam);
-    rightFrictionPID.pidClear();
-    taskEXIT_CRITICAL_FROM_ISR(irqState);
-}
-
-static void applyFeederPidParam()
-{
-    applySimplePidParam(feederPID, feederPIDParam);
 }
 
 static void registerParameterListeners()
@@ -159,119 +127,41 @@ static void registerParameterListeners()
         applyUpperPitchPidParam();
     });
 
-    vofa.AddParameterListener("friction_kp", [](fp32 *newValue) {
-        frictionPIDParam.Kp = *newValue;
-        applyFrictionPidParam();
-    });
-    vofa.AddParameterListener("friction_ki", [](fp32 *newValue) {
-        frictionPIDParam.Ki = *newValue;
-        applyFrictionPidParam();
-    });
-    vofa.AddParameterListener("friction_kd", [](fp32 *newValue) {
-        frictionPIDParam.Kd = *newValue;
-        applyFrictionPidParam();
-    });
-    vofa.AddParameterListener("friction_out_limit", [](fp32 *newValue) {
-        frictionPIDParam.outputLimit = *newValue;
-        applyFrictionPidParam();
-    });
-    vofa.AddParameterListener("friction_iout_limit", [](fp32 *newValue) {
-        frictionPIDParam.intergralLimit = *newValue;
-        applyFrictionPidParam();
-    });
-
-    vofa.AddParameterListener("feeder_kp", [](fp32 *newValue) {
-        feederPIDParam.Kp = *newValue;
-        applyFeederPidParam();
-    });
-    vofa.AddParameterListener("feeder_ki", [](fp32 *newValue) {
-        feederPIDParam.Ki = *newValue;
-        applyFeederPidParam();
-    });
-    vofa.AddParameterListener("feeder_kd", [](fp32 *newValue) {
-        feederPIDParam.Kd = *newValue;
-        applyFeederPidParam();
-    });
-    vofa.AddParameterListener("feeder_out_limit", [](fp32 *newValue) {
-        feederPIDParam.outputLimit = *newValue;
-        applyFeederPidParam();
-    });
-    vofa.AddParameterListener("feeder_iout_limit", [](fp32 *newValue) {
-        feederPIDParam.intergralLimit = *newValue;
-        applyFeederPidParam();
-    });
-    vofa.AddParameterListener("feeder_bullet_freq_hz", [](fp32 *newValue) {
-        UBaseType_t irqState    = taskENTER_CRITICAL_FROM_ISR();
-        feederBulletFrequencyHz = *newValue > 0.0f ? *newValue : 0.0f;
-        taskEXIT_CRITICAL_FROM_ISR(irqState);
-    });
-
-    vofa.AddParameterListener("imu_temp_kp", [](fp32 *newValue) {
-        imuTempPIDParam.Kp = *newValue;
-        applySimplePidParam(imuTempPID, imuTempPIDParam);
-    });
-    vofa.AddParameterListener("imu_temp_ki", [](fp32 *newValue) {
-        imuTempPIDParam.Ki = *newValue;
-        applySimplePidParam(imuTempPID, imuTempPIDParam);
-    });
-    vofa.AddParameterListener("imu_temp_kd", [](fp32 *newValue) {
-        imuTempPIDParam.Kd = *newValue;
-        applySimplePidParam(imuTempPID, imuTempPIDParam);
-    });
-    vofa.AddParameterListener("imu_temp_target", [](fp32 *newValue) {
-        UBaseType_t irqState                        = taskENTER_CRITICAL_FROM_ISR();
-        gimbal.m_imuControlConfig.targetTemperature = *newValue;
-        taskEXIT_CRITICAL_FROM_ISR(irqState);
-    });
-
     isRegistered = true;
 }
 
 static void writeGimbalWaveData()
 {
-    // Gravity-compensation measurement channels:
-    // CH0: lower Pitch motor angle, rad [0, 2PI)
-    // CH1: upper Pitch motor angle, rad [0, 2PI)
-    // CH2: IMU Pitch, rad
-    // CH3: upper Pitch PID inner-loop output
-    // CH4: lower Pitch PID inner-loop output
-    // CH5: calibrated Gyro Y, rad/s
-    // CH6: lower Pitch motor angular velocity, rad/s
-    // CH7: upper Pitch motor angular velocity, rad/s
-    // CH8: IMU Pitch target angle, rad
-    // CH9: lower Pitch joint target angle, rad
-    // vofa.writeData(gimbal.m_lowerPitchMotor->getCurrentAngle());
-    // vofa.writeData(gimbal.m_upperPitchMotor->getCurrentAngle());
-    // vofa.writeData(gimbal.m_eulerAngle.y);
-    // vofa.writeData(upperPitchPID.getInnerLoop().pidGetData().output);
-    // vofa.writeData(lowerPitchPID.getInnerLoop().pidGetData().output);
-    // vofa.writeData(gimbal.m_imu->getGyro().y);
-    // vofa.writeData(gimbal.m_lowerPitchMotor->getCurrentAngularVelocity());
-    // vofa.writeData(gimbal.m_upperPitchMotor->getCurrentAngularVelocity());
-    // vofa.writeData(gimbal.m_pitchTargetAngle);
-    // vofa.writeData(gimbal.m_lowerPitchJointTargetAngle);
-
-    // Other telemetry is not required during gravity-compensation measurement.
-    // vofa.writeData(gimbal.m_leftFrictionMotor->getCurrentAngularVelocity() * 60.0f / (2.0f * M_PI));
-    // vofa.writeData(gimbal.m_rightFrictionMotor->getCurrentAngularVelocity() * 60.0f / (2.0f * M_PI));
-    // vofa.writeData(gimbal.m_feederMotor->getCurrentAngularVelocity() * 60.0f / (2.0f * M_PI));
-    // vofa.writeData(feederBulletFrequencyHz);
-    // vofa.writeData(leftFrictionPID.pidGetData().output);
-    // vofa.writeData(rightFrictionPID.pidGetData().output);
-    // Feeder single-shot telemetry (feeder output shaft units):
-    // CH0: feeder velocity-loop output
-    // CH1: feeder output-shaft accumulated position, rad
-    // CH2: feeder output-shaft target position, rad
-    // CH3: actual feeder bullet frequency calculated from output-shaft speed, Hz
-    const fp32 feederActualBulletFrequencyRawHz =
-        fabsf(gimbal.m_feederMotor->getCurrentAngularVelocity()) *
-        FEEDER_BULLET_SLOT_COUNT / (2.0f * MATH_PI);
-    const fp32 feederActualBulletFrequencyHz =
-        feederActualBulletFrequencyLPF.filterCalculate(feederActualBulletFrequencyRawHz);
-    vofa.writeData(feederPID.pidGetData().output);
-    vofa.writeData(gimbal.m_feederOutputPosition);
-    vofa.writeData(gimbal.m_feederTargetPosition);
-    vofa.writeData(feederActualBulletFrequencyHz);
+    // 重力标定通道。CH0..CH9 保持此前拟合数据的通道布局；
+    // CH10 和 CH11 用于明确筛选模式与展开就绪状态。
+    // CH0：下 Pitch 电机角度，rad，[0, 2PI)
+    // CH1：上 Pitch 电机角度，rad，[0, 2PI)
+    // CH2：IMU Pitch，rad
+    // CH3：上 Pitch PID 内环输出（施加输出极性前），N.m
+    // CH4：下 Pitch PID 内环输出（施加输出极性前），N.m
+    // CH5：标定后的 Gyro Y，rad/s
+    // CH6：下 Pitch 电机角速度，rad/s
+    // CH7：上 Pitch 电机角速度，rad/s
+    // CH8：IMU Pitch 目标角度，rad
+    // CH9：下 Pitch 关节目标角度，rad
+    // CH10：云台模式（0 无力，1 折叠，2 展开）
+    // CH11：展开就绪标志（0/1）
+    // CH12：IMU Yaw，rad
+    // CH13：IMU Roll，rad
+    vofa.writeData(gimbal.m_lowerPitchMotor->getCurrentAngle());
+    vofa.writeData(gimbal.m_upperPitchMotor->getCurrentAngle());
+    vofa.writeData(gimbal.m_eulerAngle.y);
+    vofa.writeData(upperPitchPID.getInnerLoop().pidGetData().output);
+    vofa.writeData(lowerPitchPID.getInnerLoop().pidGetData().output);
+    vofa.writeData(gimbal.m_imu->getGyro().y);
+    vofa.writeData(gimbal.m_lowerPitchMotor->getCurrentAngularVelocity());
+    vofa.writeData(gimbal.m_upperPitchMotor->getCurrentAngularVelocity());
+    vofa.writeData(gimbal.m_pitchTargetAngle);
+    vofa.writeData(gimbal.m_lowerPitchJointTargetAngle);
+    vofa.writeData(static_cast<fp32>(gimbal.m_gimbalMode));
+    vofa.writeData(gimbal.m_isDeployPitchReady ? 1.0f : 0.0f);
+    vofa.writeData(gimbal.m_eulerAngle.z);
+    vofa.writeData(gimbal.m_eulerAngle.x);
 }
 
 extern "C" void vofa_task(void *argument)

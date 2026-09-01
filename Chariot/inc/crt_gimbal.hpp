@@ -1,7 +1,7 @@
 /**
  ******************************************************************************
  * @file           : crt_gimbal.hpp
- * @brief          : Foldable gimbal test-bench controller
+ * @brief          : 折叠云台测试台控制器
  ******************************************************************************
  */
 
@@ -64,6 +64,8 @@ public:
     bool m_feederState;
     bool m_isDeployPitchReady;
     bool m_isFoldLowerReady;
+    bool m_isLowerPitchZeroCommandSent = false;
+    bool m_isUpperPitchZeroCommandSent = false;
     bool m_motorDisconnectFaultLatched = false;
     DR16RemoteControl m_remoteControl;
     bool m_isInitComplete;
@@ -124,6 +126,7 @@ public:
 
 private:
     void modeSelect();
+    void calibrationSwitchControl();
     void handleModeTransition();
     void targetOrientationPlan();
     void pitchControl();
@@ -172,4 +175,7 @@ private:
     uint32_t m_feederJamWindowMs      = 0U;
     fp32 m_feederJamWindowPosition    = 0.0f;
     fp32 m_feederHealthyStartPosition = 0.0f;
+    bool m_lowerPitchZeroCommandPending = false;
+    bool m_upperPitchZeroCommandPending = false;
+    uint32_t m_upperPitchZeroStableStartMs = 0U;
 };

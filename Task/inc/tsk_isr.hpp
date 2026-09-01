@@ -5,21 +5,21 @@
  ******************************************************************************
  * @attention
  *
- * Copyright (c) 2025 GMaster
- * All rights reserved.
+ * 版权所有 (c) 2025 GMaster
+ * 保留所有权利。
  *
  ******************************************************************************
  */
 
-/* Define to prevent recursive inclusion -------------------------------------*/
+/* 防止递归包含的定义 --------------------------------------------------------*/
 #pragma once
 
-/* Includes ------------------------------------------------------------------*/
+/* 包含文件 ------------------------------------------------------------------*/
 #include "crt_gimbal.hpp"
 
-/* Exported functions prototypes ---------------------------------------------*/
+/* 导出函数声明 --------------------------------------------------------------*/
 extern "C" {
 void dr16RxCallback(uint8_t *Buffer, uint16_t Length);
 void can1RxCallback(can_rx_message_t *pRxMsg);
 void can2RxCallback(can_rx_message_t *pRxMsg);
-} // extern "C"
+} // extern "C" 结束

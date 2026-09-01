@@ -1,7 +1,7 @@
 /**
  ******************************************************************************
  * @file           : crt_gimbal.cpp
- * @brief          : Foldable gimbal test-bench control
+ * @brief          : 折叠云台测试台控制
  ******************************************************************************
  */
 
@@ -174,6 +174,8 @@ void Gimbal::modeSelect()
         return;
     }
 
+    calibrationSwitchControl();
+
     RemoteControl::SwitchStatus3Pos rightSwitchStatus = m_remoteControl.getRightSwitchStatus();
     switch (rightSwitchStatus) {
         case RemoteControl::SwitchStatus3Pos::SWITCH_DOWN:
@@ -202,27 +204,66 @@ void Gimbal::modeSelect()
             return;
     }
 
-    // Do not allow the operator to pre-arm the shooter while the gimbal is
-    // still moving toward the fully deployed pose. A fresh command is required
-    // after the deploy interlock has released.
-    if (!m_isDeployPitchReady) {
-        m_frictionState             = false;
-        m_feederState               = false;
-        m_feederContinuousRequested = false;
-        return;
-    }
+    // 标定固件中有意禁用发射机构，左拨杆专用于电机置零指令。
+    m_frictionState             = false;
+    m_feederState               = false;
+    m_feederContinuousRequested = false;
+    m_feederSingleRequested     = false;
+}
 
-    if (m_remoteControl.getLeftSwitchEvent() ==
-        RemoteControl::SwitchEvent3Pos::SWITCH_TOGGLE_MIDDLE_UP) {
-        m_frictionState = !m_frictionState;
-        if (!m_frictionState) {
-            enterFeederIdle(true);
-            m_feederWheelArmed = false;
+void Gimbal::calibrationSwitchControl()
+{
+    const RemoteControl::SwitchStatus3Pos leftSwitchStatus =
+        m_remoteControl.getLeftSwitchStatus();
+    const RemoteControl::SwitchEvent3Pos leftSwitchEvent =
+        m_remoteControl.getLeftSwitchEvent();
+
+    if (leftSwitchEvent == RemoteControl::SwitchEvent3Pos::SWITCH_TOGGLE_MIDDLE_UP) {
+        m_isLowerPitchZeroCommandSent  = false;
+        m_isUpperPitchZeroCommandSent  = false;
+        m_lowerPitchZeroCommandPending = false;
+        m_upperPitchZeroCommandPending = false;
+        m_upperPitchZeroStableStartMs  = 0U;
+
+        if (m_lowerPitchMotor->isMotorConected()) {
+            m_lowerPitchZeroCommandPending = true;
+            lowerPitchPID.cascadeClear();
         }
     }
 
-    m_feederContinuousRequested = m_frictionState &&
-                                  m_remoteControl.getLeftSwitchStatus() == RemoteControl::SwitchStatus3Pos::SWITCH_DOWN;
+    const bool canZeroUpperPitch =
+        leftSwitchStatus == RemoteControl::SwitchStatus3Pos::SWITCH_UP &&
+        m_isLowerPitchZeroCommandSent &&
+        !m_isUpperPitchZeroCommandSent &&
+        !m_upperPitchZeroCommandPending &&
+        m_upperPitchMotor->isMotorConected();
+    if (!canZeroUpperPitch) {
+        m_upperPitchZeroStableStartMs = 0U;
+        return;
+    }
+
+    const bool imuPitchIsStableAtZero =
+        fabsf(m_eulerAngle.y) <= CALIBRATION_IMU_PITCH_ZERO_TOLERANCE &&
+        fabsf(m_imu->getGyro().y) <= CALIBRATION_GYRO_Y_STABLE_THRESHOLD;
+    if (!imuPitchIsStableAtZero) {
+        m_upperPitchZeroStableStartMs = 0U;
+        return;
+    }
+
+    const uint32_t now = HAL_GetTick();
+    if (m_upperPitchZeroStableStartMs == 0U) {
+        m_upperPitchZeroStableStartMs = now;
+        return;
+    }
+    if (!hasElapsed(now,
+                    m_upperPitchZeroStableStartMs,
+                    CALIBRATION_IMU_ZERO_SETTLE_TIME_MS)) {
+        return;
+    }
+
+    m_upperPitchZeroCommandPending = true;
+    m_upperPitchZeroStableStartMs  = 0U;
+    upperPitchPID.cascadeClear();
 }
 
 void Gimbal::handleModeTransition()
@@ -257,7 +298,19 @@ void Gimbal::targetOrientationPlan()
         return;
     }
 
-    fp32 pitchIncrement = m_remoteControl.getRightStickY() * DT7_STICK_PITCH_SENSITIVITY;
+    const fp32 pitchIncrement = m_remoteControl.getRightStickY() * DT7_STICK_PITCH_SENSITIVITY;
+    const fp32 upperMotorAngle =
+        GSRLMath::normalizeDeltaAngle(m_upperPitchMotor->getCurrentAngle());
+    const fp32 noseUpLimit =
+        GSRLMath::normalizeDeltaAngle(UPPER_PITCH_NOSE_UP_ENCODER_LIMIT);
+    const fp32 noseDownLimit =
+        GSRLMath::normalizeDeltaAngle(UPPER_PITCH_NOSE_DOWN_ENCODER_LIMIT);
+
+    if ((pitchIncrement > 0.0f && upperMotorAngle <= noseUpLimit) ||
+        (pitchIncrement < 0.0f && upperMotorAngle >= noseDownLimit)) {
+        return;
+    }
+
     setPitchAngle(m_pitchTargetAngle + pitchIncrement);
 }
 
@@ -416,30 +469,41 @@ void Gimbal::imuPitchControl()
 
     const fp32 upperOutput    = m_upperPitchMotor->externalClosedloopControl(0.0f, fdbData, 2);
     m_upperPitchDynamicTorque = upperOutput * UPPER_PITCH_IMU_OUTPUT_POLARITY;
-    const fp32 torqueCommand =
+    fp32 torqueCommand =
         clampValue(m_upperPitchDynamicTorque + m_upperPitchGravityTorque,
                    -PITCH_DM4310_TORQUE_COMMAND_LIMIT,
                    PITCH_DM4310_TORQUE_COMMAND_LIMIT);
+
+    if (m_gimbalMode == DEPLOY_CONTROL) {
+        const fp32 upperMotorAngle =
+            GSRLMath::normalizeDeltaAngle(m_upperPitchMotor->getCurrentAngle());
+        const fp32 noseUpLimit =
+            GSRLMath::normalizeDeltaAngle(UPPER_PITCH_NOSE_UP_ENCODER_LIMIT);
+        const fp32 noseDownLimit =
+            GSRLMath::normalizeDeltaAngle(UPPER_PITCH_NOSE_DOWN_ENCODER_LIMIT);
+
+        const bool pushingPastNoseUpLimit =
+            upperMotorAngle <= noseUpLimit && torqueCommand < 0.0f;
+        const bool pushingPastNoseDownLimit =
+            upperMotorAngle >= noseDownLimit && torqueCommand > 0.0f;
+        if (pushingPastNoseUpLimit || pushingPastNoseDownLimit) {
+            torqueCommand = 0.0f;
+            upperPitchPID.cascadeClear();
+        }
+    }
+
     m_upperPitchMotor->openloopControl(torqueCommand);
 }
 
 void Gimbal::frictionControl()
 {
-    const bool frictionMotorsConnected = m_leftFrictionMotor->isMotorConected() &&
-                                         m_rightFrictionMotor->isMotorConected();
-    if (m_gimbalMode != DEPLOY_CONTROL || !m_isDeployPitchReady || !m_frictionState ||
-        !frictionMotorsConnected) {
-        m_leftFrictionMotor->openloopControl(0.0f);
-        m_rightFrictionMotor->openloopControl(0.0f);
-        feederControl(false);
-        if (!frictionMotorsConnected) m_frictionState = false;
-        return;
-    }
-
-    m_leftFrictionMotor->angularVelocityClosedloopControl(-FRICTION_TARGET_ANGULAR_VELOCITY);
-    m_rightFrictionMotor->angularVelocityClosedloopControl(FRICTION_TARGET_ANGULAR_VELOCITY);
-
-    feederControl(m_feederMotor->isMotorConected());
+    m_frictionState             = false;
+    m_feederState               = false;
+    m_feederContinuousRequested = false;
+    m_feederSingleRequested     = false;
+    m_leftFrictionMotor->openloopControl(0.0f);
+    m_rightFrictionMotor->openloopControl(0.0f);
+    feederControl(false);
 }
 
 void Gimbal::feederControl(bool feederSafetyReady)
@@ -746,8 +810,8 @@ void Gimbal::resetFeederJamWindow()
 
 fp32 Gimbal::feederOutputPosition() const
 {
-    // Bench-verified firmware feedback is motor-side position. Convert it to
-    // feeder output-shaft position with the DM-S2325 reduction ratio.
+    // 经测试台验证，固件反馈为电机侧位置；使用 DM-S2325 减速比将其换算为
+    // 拨弹输出轴位置。
     return m_feederMotor->getCurrentRevolutions() * 2.0f * MATH_PI / FEEDER_DM2325_GEARBOX_RATIO;
 }
 
@@ -755,8 +819,8 @@ void Gimbal::transmitGimbalMotorData()
 {
     static bool transmitUpperPitchThisCycle = false;
 
-    // DM2325 has a shorter CAN command timeout than the pitch motors. Send its
-    // MIT frame every 1 ms so it does not repeatedly fall back to COMMUNICATION_LOST.
+    // DM2325 的 CAN 指令超时时间短于 Pitch 电机，因此每 1 ms 发送一次 MIT 帧，
+    // 避免其反复进入 COMMUNICATION_LOST 状态。
     const HAL_StatusTypeDef feederDmStatus = CAN_Send_Data(
         &FEEDER_DM2325_CAN_HANDLE,
         const_cast<CAN_TxHeaderTypeDef *>(m_feederMotor->getMotorControlHeader()),
@@ -776,15 +840,42 @@ void Gimbal::transmitGimbalMotorData()
     m_lastDjiCan200TxStatus             = static_cast<uint8_t>(djiTxStatus);
     m_lastDjiCan1ffTxStatus             = 0xFEU;
 
-    MotorDM4310 *pitchMotor             = transmitUpperPitchThisCycle ? m_upperPitchMotor : m_lowerPitchMotor;
-    uint8_t *pitchTxStatus              = transmitUpperPitchThisCycle ? &m_lastUpperDmTxStatus : &m_lastLowerDmTxStatus;
+    MotorDM4310 *pitchMotor  = nullptr;
+    uint8_t *pitchTxStatus   = nullptr;
+    bool *zeroCommandPending = nullptr;
+    bool *zeroCommandSent    = nullptr;
+
+    if (m_lowerPitchZeroCommandPending) {
+        pitchMotor         = m_lowerPitchMotor;
+        pitchTxStatus      = &m_lastLowerDmTxStatus;
+        zeroCommandPending = &m_lowerPitchZeroCommandPending;
+        zeroCommandSent    = &m_isLowerPitchZeroCommandSent;
+    } else if (m_upperPitchZeroCommandPending) {
+        pitchMotor         = m_upperPitchMotor;
+        pitchTxStatus      = &m_lastUpperDmTxStatus;
+        zeroCommandPending = &m_upperPitchZeroCommandPending;
+        zeroCommandSent    = &m_isUpperPitchZeroCommandSent;
+    } else {
+        pitchMotor                  = transmitUpperPitchThisCycle ? m_upperPitchMotor : m_lowerPitchMotor;
+        pitchTxStatus               = transmitUpperPitchThisCycle ? &m_lastUpperDmTxStatus : &m_lastLowerDmTxStatus;
+        transmitUpperPitchThisCycle = !transmitUpperPitchThisCycle;
+    }
+
+    if (zeroCommandPending != nullptr) {
+        pitchMotor->setMotorZeroPosition();
+        pitchMotor->openloopControl(0.0f);
+    }
+
     const HAL_StatusTypeDef pitchStatus = CAN_Send_Data(
         &PITCH_DM4310_CAN_HANDLE,
         const_cast<CAN_TxHeaderTypeDef *>(pitchMotor->getMotorControlHeader()),
         const_cast<uint8_t *>(pitchMotor->getMotorControlData()));
-    *pitchTxStatus              = static_cast<uint8_t>(pitchStatus);
-    transmitUpperPitchThisCycle = !transmitUpperPitchThisCycle;
-    m_lastDjiCanError           = HAL_CAN_GetError(&FRICTION_M3508_CAN_HANDLE);
+    *pitchTxStatus = static_cast<uint8_t>(pitchStatus);
+    if (zeroCommandPending != nullptr && pitchStatus == HAL_OK) {
+        *zeroCommandPending = false;
+        *zeroCommandSent    = true;
+    }
+    m_lastDjiCanError = HAL_CAN_GetError(&FRICTION_M3508_CAN_HANDLE);
     updateCanTxHealth(feederDmStatus == HAL_OK && djiTxStatus == HAL_OK && pitchStatus == HAL_OK);
 }
 
@@ -811,18 +902,6 @@ void Gimbal::applyMotorDisconnectSafety()
     }
     if (!m_upperPitchMotor->isMotorConected()) {
         m_upperPitchMotor->openloopControl(0.0f);
-        motorDisconnected = true;
-    }
-    if (!m_leftFrictionMotor->isMotorConected()) {
-        m_leftFrictionMotor->openloopControl(0.0f);
-        motorDisconnected = true;
-    }
-    if (!m_rightFrictionMotor->isMotorConected()) {
-        m_rightFrictionMotor->openloopControl(0.0f);
-        motorDisconnected = true;
-    }
-    if (!m_feederMotor->isMotorConected()) {
-        m_feederMotor->openloopControl(0.0f);
         motorDisconnected = true;
     }
 
@@ -921,10 +1000,15 @@ void Gimbal::updateCanTxHealth(bool txCycleSucceeded)
 
 inline void Gimbal::setPitchAngle(const fp32 &targetAngle)
 {
-    if (targetAngle > PITCH_TARGET_UPPER_LIMIT) {
-        m_pitchTargetAngle = PITCH_TARGET_UPPER_LIMIT;
-    } else if (targetAngle < PITCH_TARGET_LOWER_LIMIT) {
-        m_pitchTargetAngle = PITCH_TARGET_LOWER_LIMIT;
+    const fp32 targetUpperLimit =
+        -GSRLMath::normalizeDeltaAngle(UPPER_PITCH_NOSE_UP_ENCODER_LIMIT);
+    const fp32 targetLowerLimit =
+        -GSRLMath::normalizeDeltaAngle(UPPER_PITCH_NOSE_DOWN_ENCODER_LIMIT);
+
+    if (targetAngle > targetUpperLimit) {
+        m_pitchTargetAngle = targetUpperLimit;
+    } else if (targetAngle < targetLowerLimit) {
+        m_pitchTargetAngle = targetLowerLimit;
     } else {
         m_pitchTargetAngle = targetAngle;
     }

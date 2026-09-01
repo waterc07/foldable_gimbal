@@ -1,7 +1,7 @@
 /**
  ******************************************************************************
  * @file           : tsk_gimbal.cpp
- * @brief          : Foldable gimbal test-bench task
+ * @brief          : 折叠云台测试台任务
  ******************************************************************************
  */
 
@@ -81,7 +81,7 @@ CascadePID::PIDParam feederPositionInnerParam = {
 CascadePID feederPositionPID(feederPositionOuterParam, feederPositionInnerParam);
 
 /******************************************************************************
- *                            Motors
+ *                            电机
  ******************************************************************************/
 static_assert(LEFT_FRICTION_M3508_ID >= 1U && LEFT_FRICTION_M3508_ID <= 4U,
               "DJI 0x200 combined frame supports motor IDs 1..4 only");
