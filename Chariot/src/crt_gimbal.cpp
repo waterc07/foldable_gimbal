@@ -174,7 +174,9 @@ void Gimbal::modeSelect()
         return;
     }
 
+#if PITCH_ZERO_CALIBRATION_ENABLED
     calibrationSwitchControl();
+#endif
 
     RemoteControl::SwitchStatus3Pos rightSwitchStatus = m_remoteControl.getRightSwitchStatus();
     switch (rightSwitchStatus) {
@@ -204,11 +206,35 @@ void Gimbal::modeSelect()
             return;
     }
 
-    // 标定固件中有意禁用发射机构，左拨杆专用于电机置零指令。
+#if PITCH_ZERO_CALIBRATION_ENABLED
+    // 标定模式中禁用发射机构，左拨杆专用于电机置零指令。
     m_frictionState             = false;
     m_feederState               = false;
     m_feederContinuousRequested = false;
     m_feederSingleRequested     = false;
+#else
+    // 云台尚未完全展开时禁止预启动发射机构；展开后必须重新给出启动指令。
+    if (!m_isDeployPitchReady) {
+        m_frictionState             = false;
+        m_feederState               = false;
+        m_feederContinuousRequested = false;
+        return;
+    }
+
+    if (m_remoteControl.getLeftSwitchEvent() ==
+        RemoteControl::SwitchEvent3Pos::SWITCH_TOGGLE_MIDDLE_UP) {
+        m_frictionState = !m_frictionState;
+        if (!m_frictionState) {
+            enterFeederIdle(true);
+            m_feederWheelArmed = false;
+        }
+    }
+
+    m_feederContinuousRequested =
+        m_frictionState &&
+        m_remoteControl.getLeftSwitchStatus() ==
+            RemoteControl::SwitchStatus3Pos::SWITCH_DOWN;
+#endif
 }
 
 void Gimbal::calibrationSwitchControl()
@@ -434,8 +460,9 @@ void Gimbal::updatePitchGravityCompensation()
 
     m_upperPitchGravityTorque = UPPER_GRAVITY_COS_PITCH_COEFF * cosf(pitchAngle) +
                                 UPPER_GRAVITY_SIN_PITCH_COEFF * sinf(pitchAngle);
-    m_lowerPitchGravityTorque = LOWER_GRAVITY_COS_LOWER_COEFF * cosf(lowerAngle) +
-                                LOWER_GRAVITY_SIN_LOWER_COEFF * sinf(lowerAngle) +
+    m_lowerPitchGravityTorque = LOWER_GRAVITY_DEPLOYED_OFFSET +
+                                LOWER_GRAVITY_ONE_MINUS_COS_LOWER_COEFF *
+                                    (1.0f - cosf(lowerAngle)) +
                                 LOWER_GRAVITY_COS_PITCH_COEFF * cosf(pitchAngle) +
                                 LOWER_GRAVITY_SIN_PITCH_COEFF * sinf(pitchAngle);
 #else
@@ -497,6 +524,7 @@ void Gimbal::imuPitchControl()
 
 void Gimbal::frictionControl()
 {
+#if PITCH_ZERO_CALIBRATION_ENABLED
     m_frictionState             = false;
     m_feederState               = false;
     m_feederContinuousRequested = false;
@@ -504,6 +532,23 @@ void Gimbal::frictionControl()
     m_leftFrictionMotor->openloopControl(0.0f);
     m_rightFrictionMotor->openloopControl(0.0f);
     feederControl(false);
+#else
+    const bool frictionMotorsConnected = m_leftFrictionMotor->isMotorConected() &&
+                                         m_rightFrictionMotor->isMotorConected();
+    if (m_gimbalMode != DEPLOY_CONTROL || !m_isDeployPitchReady || !m_frictionState ||
+        !frictionMotorsConnected) {
+        m_leftFrictionMotor->openloopControl(0.0f);
+        m_rightFrictionMotor->openloopControl(0.0f);
+        feederControl(false);
+        if (!frictionMotorsConnected) m_frictionState = false;
+        return;
+    }
+
+    m_leftFrictionMotor->angularVelocityClosedloopControl(-FRICTION_TARGET_ANGULAR_VELOCITY);
+    m_rightFrictionMotor->angularVelocityClosedloopControl(FRICTION_TARGET_ANGULAR_VELOCITY);
+
+    feederControl(m_feederMotor->isMotorConected());
+#endif
 }
 
 void Gimbal::feederControl(bool feederSafetyReady)
@@ -904,6 +949,19 @@ void Gimbal::applyMotorDisconnectSafety()
         m_upperPitchMotor->openloopControl(0.0f);
         motorDisconnected = true;
     }
+#if !PITCH_ZERO_CALIBRATION_ENABLED
+    // 发射机构与折叠机构分别做掉线保护：摩擦轮或拨弹电机掉线时
+    // 只清零对应输出，不锁存 Pitch 整机无力。
+    if (!m_leftFrictionMotor->isMotorConected()) {
+        m_leftFrictionMotor->openloopControl(0.0f);
+    }
+    if (!m_rightFrictionMotor->isMotorConected()) {
+        m_rightFrictionMotor->openloopControl(0.0f);
+    }
+    if (!m_feederMotor->isMotorConected()) {
+        m_feederMotor->openloopControl(0.0f);
+    }
+#endif
 
     if (motorDisconnected) m_motorDisconnectFaultLatched = true;
     if (!m_motorDisconnectFaultLatched) return;
@@ -1000,18 +1058,7 @@ void Gimbal::updateCanTxHealth(bool txCycleSucceeded)
 
 inline void Gimbal::setPitchAngle(const fp32 &targetAngle)
 {
-    const fp32 targetUpperLimit =
-        -GSRLMath::normalizeDeltaAngle(UPPER_PITCH_NOSE_UP_ENCODER_LIMIT);
-    const fp32 targetLowerLimit =
-        -GSRLMath::normalizeDeltaAngle(UPPER_PITCH_NOSE_DOWN_ENCODER_LIMIT);
-
-    if (targetAngle > targetUpperLimit) {
-        m_pitchTargetAngle = targetUpperLimit;
-    } else if (targetAngle < targetLowerLimit) {
-        m_pitchTargetAngle = targetLowerLimit;
-    } else {
-        m_pitchTargetAngle = targetAngle;
-    }
+    m_pitchTargetAngle = targetAngle;
 }
 
 inline fp32 Gimbal::feederTargetAngularVelocity() const

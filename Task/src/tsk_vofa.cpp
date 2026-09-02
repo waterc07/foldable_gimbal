@@ -18,22 +18,31 @@ extern Gimbal gimbal;
 
 static Vofa<14> vofa;
 
-static void applyLowerPitchPidParam()
+static void applyPitchPidParam(CascadePID &pid,
+                               CascadePID::PIDParam &outerParam,
+                               CascadePID::PIDParam &innerParam)
 {
     UBaseType_t irqState = taskENTER_CRITICAL_FROM_ISR();
-    lowerPitchPID.getOuterLoop().pidSetParam(lowerPitchOuterParam);
-    lowerPitchPID.getInnerLoop().pidSetParam(lowerPitchInnerParam);
-    lowerPitchPID.cascadeClear();
+    pid.getOuterLoop().pidSetParam(outerParam);
+    pid.getInnerLoop().pidSetParam(innerParam);
+    pid.cascadeClear();
     taskEXIT_CRITICAL_FROM_ISR(irqState);
 }
 
-static void applyUpperPitchPidParam()
+static void addLowerPitchParamListener(const char *name, fp32 *field)
 {
-    UBaseType_t irqState = taskENTER_CRITICAL_FROM_ISR();
-    upperPitchPID.getOuterLoop().pidSetParam(upperPitchOuterParam);
-    upperPitchPID.getInnerLoop().pidSetParam(upperPitchInnerParam);
-    upperPitchPID.cascadeClear();
-    taskEXIT_CRITICAL_FROM_ISR(irqState);
+    vofa.AddParameterListener(name, [field](fp32 *newValue) {
+        *field = *newValue;
+        applyPitchPidParam(lowerPitchPID, lowerPitchOuterParam, lowerPitchInnerParam);
+    });
+}
+
+static void addUpperPitchParamListener(const char *name, fp32 *field)
+{
+    vofa.AddParameterListener(name, [field](fp32 *newValue) {
+        *field = *newValue;
+        applyPitchPidParam(upperPitchPID, upperPitchOuterParam, upperPitchInnerParam);
+    });
 }
 
 static void registerParameterListeners()
@@ -43,89 +52,29 @@ static void registerParameterListeners()
         return;
     }
 
-    vofa.AddParameterListener("lower_pitch_outer_kp", [](fp32 *newValue) {
-        lowerPitchOuterParam.Kp = *newValue;
-        applyLowerPitchPidParam();
-    });
-    vofa.AddParameterListener("lower_pitch_outer_ki", [](fp32 *newValue) {
-        lowerPitchOuterParam.Ki = *newValue;
-        applyLowerPitchPidParam();
-    });
-    vofa.AddParameterListener("lower_pitch_outer_kd", [](fp32 *newValue) {
-        lowerPitchOuterParam.Kd = *newValue;
-        applyLowerPitchPidParam();
-    });
-    vofa.AddParameterListener("lower_pitch_outer_out_limit", [](fp32 *newValue) {
-        lowerPitchOuterParam.outputLimit = *newValue;
-        applyLowerPitchPidParam();
-    });
-    vofa.AddParameterListener("lower_pitch_outer_iout_limit", [](fp32 *newValue) {
-        lowerPitchOuterParam.intergralLimit = *newValue;
-        applyLowerPitchPidParam();
-    });
+    addLowerPitchParamListener("lower_pitch_outer_kp", &lowerPitchOuterParam.Kp);
+    addLowerPitchParamListener("lower_pitch_outer_ki", &lowerPitchOuterParam.Ki);
+    addLowerPitchParamListener("lower_pitch_outer_kd", &lowerPitchOuterParam.Kd);
+    addLowerPitchParamListener("lower_pitch_outer_out_limit", &lowerPitchOuterParam.outputLimit);
+    addLowerPitchParamListener("lower_pitch_outer_iout_limit", &lowerPitchOuterParam.intergralLimit);
 
-    vofa.AddParameterListener("lower_pitch_inner_kp", [](fp32 *newValue) {
-        lowerPitchInnerParam.Kp = *newValue;
-        applyLowerPitchPidParam();
-    });
-    vofa.AddParameterListener("lower_pitch_inner_ki", [](fp32 *newValue) {
-        lowerPitchInnerParam.Ki = *newValue;
-        applyLowerPitchPidParam();
-    });
-    vofa.AddParameterListener("lower_pitch_inner_kd", [](fp32 *newValue) {
-        lowerPitchInnerParam.Kd = *newValue;
-        applyLowerPitchPidParam();
-    });
-    vofa.AddParameterListener("lower_pitch_inner_out_limit", [](fp32 *newValue) {
-        lowerPitchInnerParam.outputLimit = *newValue;
-        applyLowerPitchPidParam();
-    });
-    vofa.AddParameterListener("lower_pitch_inner_iout_limit", [](fp32 *newValue) {
-        lowerPitchInnerParam.intergralLimit = *newValue;
-        applyLowerPitchPidParam();
-    });
+    addLowerPitchParamListener("lower_pitch_inner_kp", &lowerPitchInnerParam.Kp);
+    addLowerPitchParamListener("lower_pitch_inner_ki", &lowerPitchInnerParam.Ki);
+    addLowerPitchParamListener("lower_pitch_inner_kd", &lowerPitchInnerParam.Kd);
+    addLowerPitchParamListener("lower_pitch_inner_out_limit", &lowerPitchInnerParam.outputLimit);
+    addLowerPitchParamListener("lower_pitch_inner_iout_limit", &lowerPitchInnerParam.intergralLimit);
 
-    vofa.AddParameterListener("upper_pitch_outer_kp", [](fp32 *newValue) {
-        upperPitchOuterParam.Kp = *newValue;
-        applyUpperPitchPidParam();
-    });
-    vofa.AddParameterListener("upper_pitch_outer_ki", [](fp32 *newValue) {
-        upperPitchOuterParam.Ki = *newValue;
-        applyUpperPitchPidParam();
-    });
-    vofa.AddParameterListener("upper_pitch_outer_kd", [](fp32 *newValue) {
-        upperPitchOuterParam.Kd = *newValue;
-        applyUpperPitchPidParam();
-    });
-    vofa.AddParameterListener("upper_pitch_outer_out_limit", [](fp32 *newValue) {
-        upperPitchOuterParam.outputLimit = *newValue;
-        applyUpperPitchPidParam();
-    });
-    vofa.AddParameterListener("upper_pitch_outer_iout_limit", [](fp32 *newValue) {
-        upperPitchOuterParam.intergralLimit = *newValue;
-        applyUpperPitchPidParam();
-    });
+    addUpperPitchParamListener("upper_pitch_outer_kp", &upperPitchOuterParam.Kp);
+    addUpperPitchParamListener("upper_pitch_outer_ki", &upperPitchOuterParam.Ki);
+    addUpperPitchParamListener("upper_pitch_outer_kd", &upperPitchOuterParam.Kd);
+    addUpperPitchParamListener("upper_pitch_outer_out_limit", &upperPitchOuterParam.outputLimit);
+    addUpperPitchParamListener("upper_pitch_outer_iout_limit", &upperPitchOuterParam.intergralLimit);
 
-    vofa.AddParameterListener("upper_pitch_inner_kp", [](fp32 *newValue) {
-        upperPitchInnerParam.Kp = *newValue;
-        applyUpperPitchPidParam();
-    });
-    vofa.AddParameterListener("upper_pitch_inner_ki", [](fp32 *newValue) {
-        upperPitchInnerParam.Ki = *newValue;
-        applyUpperPitchPidParam();
-    });
-    vofa.AddParameterListener("upper_pitch_inner_kd", [](fp32 *newValue) {
-        upperPitchInnerParam.Kd = *newValue;
-        applyUpperPitchPidParam();
-    });
-    vofa.AddParameterListener("upper_pitch_inner_out_limit", [](fp32 *newValue) {
-        upperPitchInnerParam.outputLimit = *newValue;
-        applyUpperPitchPidParam();
-    });
-    vofa.AddParameterListener("upper_pitch_inner_iout_limit", [](fp32 *newValue) {
-        upperPitchInnerParam.intergralLimit = *newValue;
-        applyUpperPitchPidParam();
-    });
+    addUpperPitchParamListener("upper_pitch_inner_kp", &upperPitchInnerParam.Kp);
+    addUpperPitchParamListener("upper_pitch_inner_ki", &upperPitchInnerParam.Ki);
+    addUpperPitchParamListener("upper_pitch_inner_kd", &upperPitchInnerParam.Kd);
+    addUpperPitchParamListener("upper_pitch_inner_out_limit", &upperPitchInnerParam.outputLimit);
+    addUpperPitchParamListener("upper_pitch_inner_iout_limit", &upperPitchInnerParam.intergralLimit);
 
     isRegistered = true;
 }

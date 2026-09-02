@@ -19,8 +19,8 @@
 
 // 硬件说明中未指定两个 M3508 的 ID，因此将其集中定义，
 // 便于在不修改控制逻辑的情况下校正测试台配置。
-#define LEFT_FRICTION_M3508_ID  1U
-#define RIGHT_FRICTION_M3508_ID 2U
+#define LEFT_FRICTION_M3508_ID  2U
+#define RIGHT_FRICTION_M3508_ID 1U
 #define FEEDER_DM2325_CAN_ID    3U
 #define FEEDER_DM2325_MASTER_ID 6U
 
@@ -40,105 +40,80 @@
 #define UPPER_PITCH_OUTPUT_POLARITY     1.0f
 #define UPPER_PITCH_IMU_OUTPUT_POLARITY (-UPPER_PITCH_OUTPUT_POLARITY)
 
-// 重力补偿模型由 2026-07-28 采集的五组下关节角度 CSV 数据辨识得到。
-// 拟合中的方向/迟滞项被有意排除：这些系数描述的是最终 DM4310
-// 力矩指令符号约定下 d = 0 的重力中线。
-#define PITCH_GRAVITY_COMPENSATION_ENABLED 0U
-#define PITCH_GRAVITY_MODEL_PITCH_MIN      -0.5131f
-#define PITCH_GRAVITY_MODEL_PITCH_MAX      0.5164f
-#define PITCH_GRAVITY_MODEL_LOWER_MIN      -0.9699f
-#define PITCH_GRAVITY_MODEL_LOWER_MAX      0.0000f
+// 上 Pitch 与下 Pitch 的 Pitch 相关项由 2026-09-01 的 47 个双向稳态平台拟合得到。
+// 下关节角度项由 vofa+2.csv 中 12 个低速稳态平台拟合得到；运动方向和限位清零
+// 样本不参与重力中线辨识。超出稳态覆盖范围时保持边界补偿，避免外推。
+#define PITCH_GRAVITY_COMPENSATION_ENABLE4D      1U
+#define PITCH_GRAVITY_MODEL_PITCH_MIN           -0.4777f
+#define PITCH_GRAVITY_MODEL_PITCH_MAX           0.4751f
+#define PITCH_GRAVITY_MODEL_LOWER_MIN           -0.9384f
+#define PITCH_GRAVITY_MODEL_LOWER_MAX           0.0000f
 
-#define UPPER_GRAVITY_COS_PITCH_COEFF      -0.782976f
-#define UPPER_GRAVITY_SIN_PITCH_COEFF      -0.060342f
+#define UPPER_GRAVITY_COS_PITCH_COEFF           -1.109184f
+#define UPPER_GRAVITY_SIN_PITCH_COEFF           -0.111231f
 
-#define LOWER_GRAVITY_COS_LOWER_COEFF      0.562788f
-#define LOWER_GRAVITY_SIN_LOWER_COEFF      -3.286997f
-#define LOWER_GRAVITY_COS_PITCH_COEFF      -0.894850f
-#define LOWER_GRAVITY_SIN_PITCH_COEFF      -0.048572f
+#define LOWER_GRAVITY_DEPLOYED_OFFSET           0.550663f
+#define LOWER_GRAVITY_ONE_MINUS_COS_LOWER_COEFF 3.763049f
+#define LOWER_GRAVITY_COS_PITCH_COEFF           -0.736987f
+#define LOWER_GRAVITY_SIN_PITCH_COEFF           -0.033071f
 
 // 两个 Pitch DM4310 均配置为 TMAX = 10 N.m。
 #define PITCH_DM4310_TORQUE_COMMAND_LIMIT 10.0f
 
 // 补偿上 Pitch 电机动态 PID 指令施加到下臂的反作用力矩。
 // 上 Pitch 重力项被有意排除，因为它已包含在辨识出的重力模型中。
-#define PITCH_DYNAMIC_COUPLING_COMPENSATION_ENABLED 0U
+#define PITCH_DYNAMIC_COUPLING_COMPENSATION_ENABLED 1U
 #define LOWER_UPPER_DYNAMIC_COUPLING_GAIN           +0.05f
 
 // 机械标定后填写这些下关节角度，单位：rad。
-#define LOWER_PITCH_FOLDED_ANGLE    5.170f
-#define UPPER_PITCH_FOLDED_ANGLE    1.200f
+#define LOWER_PITCH_FOLDED_ANGLE    5.120f
+#define UPPER_PITCH_FOLDED_ANGLE    1.140f
 #define LOWER_PITCH_DEPLOYED_ANGLE  0.000f
 #define FOLD_JOINT_RAMP_SPEED       2.0f
 #define FOLD_JOINT_ANGLE_TOLERANCE  0.1f
-#define PITCH_LEVEL_ANGLE_TOLERANCE 0.05f
+#define PITCH_LEVEL_ANGLE_TOLERANCE 0.005f
 
 // 展开状态下，上 Pitch 在 DM4310 原生编码器坐标中的机械限位。
 // 抬头运动会使有符号编码器角度减小，并跨越 0/2PI。
-#define UPPER_PITCH_NOSE_UP_ENCODER_LIMIT   5.720f
-#define UPPER_PITCH_NOSE_DOWN_ENCODER_LIMIT 0.570f
+#define UPPER_PITCH_NOSE_UP_ENCODER_LIMIT   5.660f
+#define UPPER_PITCH_NOSE_DOWN_ENCODER_LIMIT 0.460f
 
-// 标定拨杆操作顺序：
+// 生产固件默认关闭拨杆置零，以保留左拨杆的发射机构控制功能。
+// 需要重新标定时启用该开关，并按以下顺序操作：
 // 1. 将左拨杆从中位拨到上位，设置下 DM4310 零点。
 // 2. 保持上位；当 IMU Pitch 和 Gyro Y 在配置的稳定时间内持续处于
 //    以下阈值范围时，设置上 DM4310 零点。
-#define CALIBRATION_IMU_PITCH_ZERO_TOLERANCE 0.005f
+#define PITCH_ZERO_CALIBRATION_ENABLED       0U
+#define CALIBRATION_IMU_PITCH_ZERO_TOLERANCE 0.0005f
 #define CALIBRATION_GYRO_Y_STABLE_THRESHOLD  0.02f
 #define CALIBRATION_IMU_ZERO_SETTLE_TIME_MS  500U
 
 /******************************************************************************
  *                            PID 参数
  ******************************************************************************/
-// 仅用于标定的参数，取自 2201b84^，即启用当前重力补偿模型前的最后版本。
-/*
-#define LOWER_PITCH_OUTER_KP                42.0f
-#define LOWER_PITCH_OUTER_KI                0.5f
+#define LOWER_PITCH_OUTER_KP                24.0f
+#define LOWER_PITCH_OUTER_KI                0.3f
 #define LOWER_PITCH_OUTER_KD                0.0f
-#define LOWER_PITCH_OUTER_OUT_LIMIT         11.0f
+#define LOWER_PITCH_OUTER_OUT_LIMIT         5.5f
 #define LOWER_PITCH_OUTER_IOUT_LIMIT        1.0f
-#define LOWER_PITCH_INNER_KP                0.85f
+#define LOWER_PITCH_INNER_KP                0.8f
 #define LOWER_PITCH_INNER_KI                0.0f
-#define LOWER_PITCH_INNER_KD                0.08f
-#define LOWER_PITCH_INNER_OUT_LIMIT         10.0f
+#define LOWER_PITCH_INNER_KD                0.5f
+#define LOWER_PITCH_INNER_OUT_LIMIT         5.5f // 5.5
 #define LOWER_PITCH_INNER_IOUT_LIMIT        0.5f
-#define LOWER_PITCH_INNER_LOWPASS_FILTER    0.9f
+#define LOWER_PITCH_INNER_LOWPASS_FILTER    0.8f
 
-#define UPPER_PITCH_OUTER_KP                40.0f
-#define UPPER_PITCH_OUTER_KI                1.2f
-#define UPPER_PITCH_OUTER_KD                80.0f
-#define UPPER_PITCH_OUTER_OUT_LIMIT         10.0f
-#define UPPER_PITCH_OUTER_IOUT_LIMIT        0.5f
-#define UPPER_PITCH_INNER_KP                0.80f
+#define UPPER_PITCH_OUTER_KP                24.0f
+#define UPPER_PITCH_OUTER_KI                0.2f
+#define UPPER_PITCH_OUTER_KD                3.0f
+#define UPPER_PITCH_OUTER_OUT_LIMIT         5.5f
+#define UPPER_PITCH_OUTER_IOUT_LIMIT        1.0f
+#define UPPER_PITCH_INNER_KP                0.70f
 #define UPPER_PITCH_INNER_KI                0.00f
-#define UPPER_PITCH_INNER_KD                0.05f
-#define UPPER_PITCH_INNER_OUT_LIMIT         10.0f
-#define UPPER_PITCH_INNER_IOUT_LIMIT        0.5f
-#define UPPER_PITCH_INNER_LOWPASS_FILTER    0.9f
-*/
-
-#define LOWER_PITCH_OUTER_KP                20.0f
-#define LOWER_PITCH_OUTER_KI                0.0f
-#define LOWER_PITCH_OUTER_KD                0.0f
-#define LOWER_PITCH_OUTER_OUT_LIMIT         11.0f
-#define LOWER_PITCH_OUTER_IOUT_LIMIT        1.0f
-#define LOWER_PITCH_INNER_KP                0.40f
-#define LOWER_PITCH_INNER_KI                0.0f
-#define LOWER_PITCH_INNER_KD                0.0f
-#define LOWER_PITCH_INNER_OUT_LIMIT         10.0f
-#define LOWER_PITCH_INNER_IOUT_LIMIT        0.5f
-#define LOWER_PITCH_INNER_LOWPASS_FILTER    0.9f
-
-#define UPPER_PITCH_OUTER_KP                40.0f
-#define UPPER_PITCH_OUTER_KI                0.8f
-#define UPPER_PITCH_OUTER_KD                0.0f
-#define UPPER_PITCH_OUTER_OUT_LIMIT         10.0f
-#define UPPER_PITCH_OUTER_IOUT_LIMIT        0.5f
-#define UPPER_PITCH_INNER_KP                0.60f
-#define UPPER_PITCH_INNER_KI                0.00f
-#define UPPER_PITCH_INNER_KD                0.05f
-#define UPPER_PITCH_INNER_OUT_LIMIT         10.0f
-#define UPPER_PITCH_INNER_IOUT_LIMIT        0.5f
-#define UPPER_PITCH_INNER_LOWPASS_FILTER    0.9f
+#define UPPER_PITCH_INNER_KD                0.1f
+#define UPPER_PITCH_INNER_OUT_LIMIT         5.5f // 5.5
+#define UPPER_PITCH_INNER_IOUT_LIMIT        0.6f
+#define UPPER_PITCH_INNER_LOWPASS_FILTER    0.95f
 
 #define FRICTION_KP                         380.0f
 #define FRICTION_KI                         0.0f

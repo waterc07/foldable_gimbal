@@ -92,14 +92,14 @@ static_assert(LEFT_FRICTION_M3508_ID != RIGHT_FRICTION_M3508_ID,
 
 MotorDM4310 lowerPitchMotor(LOWER_PITCH_DM4310_CAN_ID,
                             LOWER_PITCH_DM4310_MASTER_ID,
-                            3.141593f,
+                            MATH_PI,
                             30.0f,
                             10.0f,
                             &lowerPitchPID);
 
 MotorDM4310 upperPitchMotor(UPPER_PITCH_DM4310_CAN_ID,
                             UPPER_PITCH_DM4310_MASTER_ID,
-                            3.141593f,
+                            MATH_PI,
                             30.0f,
                             10.0f,
                             &upperPitchPID);
@@ -108,7 +108,7 @@ MotorM3508 leftFrictionMotor(LEFT_FRICTION_M3508_ID, &leftFrictionPID);
 MotorM3508 rightFrictionMotor(RIGHT_FRICTION_M3508_ID, &rightFrictionPID);
 MotorDM2325 feederMotor(FEEDER_DM2325_CAN_ID,
                         FEEDER_DM2325_MASTER_ID,
-                        3.141593f,
+                        MATH_PI,
                         50.0f,
                         10.0f,
                         &feederPID);
