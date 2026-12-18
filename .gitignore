@@ -100,3 +100,4 @@ Mkfile.old
 dkms.conf
 flash.cfg
 /tmp/
+.vscode/settings.json
